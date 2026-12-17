@@ -78,7 +78,7 @@ const macros = {
 document.querySelectorAll('.formula').forEach((el) => {
   const tex = el.textContent.trim();
   el.textContent = '';
-  katex.render(tex, el, { throwOnError: true, displayMode: true, macros: macros });
+  katex.render(tex, el, { throwOnError: true, displayMode: true, output: 'html', macros: macros });
 });
 </script>
 </body>

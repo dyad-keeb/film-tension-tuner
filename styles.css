@@ -264,10 +264,4 @@ body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 .v-ll{color:#3d6d8c}.v-ls{color:#6d5b86}.v-tl{color:#8d5e45}.v-ts{color:#3e7568}
 .v-t0{color:#2f6b4c}.v-alpha{color:#8a6232}.v-f{color:#3a5f86}.v-mu{color:#6b5346}.v-air{color:#4f6578}
 .formula{margin:10px 0 16px;overflow-x:auto}
-.frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.05;margin:0 .1em}
-.frac .n{border-bottom:1.2px solid currentColor;padding:0 .28em .08em}
-.frac .d{padding:.08em .28em 0}
-.sqrt{display:inline-flex;align-items:stretch;margin:0 .08em}
-.sqrt:before{content:"";width:.45em;min-height:1.05em;align-self:stretch;border-bottom:1.4px solid currentColor;border-left:1.4px solid currentColor;transform:skewX(-16deg);margin-right:1px}
-.sqrt-body{border-top:1.4px solid currentColor;padding:0 .16em .04em}
 .how .note{color:var(--muted);font-size:13px}

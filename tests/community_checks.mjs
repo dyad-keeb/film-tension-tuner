@@ -392,11 +392,14 @@ export async function communityPageChecks(page, { fail, ok }) {
     back: !!document.querySelector('a[href="index.html"]'),
     colors: document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-mu, .v-air').length,
     katex: document.querySelectorAll('.katex').length,
+    mathml: document.querySelectorAll('.katex-mathml, math').length,
+    radical: [...document.querySelectorAll('.sqrt')].map((el) => getComputedStyle(el, '::before').content),
     raw: document.body.innerText.includes('\\frac'),
     body: document.body.innerText,
   }));
   if (howText.h1 || !howText.back) fail('how it works page still has a title or lost the back link: ' + JSON.stringify({ h1: howText.h1, back: howText.back }));
-  else if (howText.colors < 12 || howText.katex < 8 || howText.raw) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw }));
+  else if (howText.colors < 12 || howText.katex < 8 || howText.raw || howText.mathml) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw, mathml: howText.mathml }));
+  else if (howText.radical.length < 4 || howText.radical.some((c) => c && c !== 'none' && c !== 'normal')) fail('square roots have an extra radical: ' + JSON.stringify(howText.radical));
   else if (!/When you tap a dry vat film/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the rewritten workflow');
   else ok('how it works page renders LaTeX without a header, variable list, or footer');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
