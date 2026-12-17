@@ -48,8 +48,9 @@ export async function communityChecks({ fail, ok, root, core }) {
   core.setAirTable(table);
   if (TARGET_BANDS.tilting.lo !== 0.85 || TARGET_BANDS.tilting.hi !== 1.15 || TARGET_BANDS.tilting.nominal !== 1) fail('tilting target band changed');
   if (TARGET_BANDS.nontilting.lo !== 0.17 || TARGET_BANDS.nontilting.hi !== 0.27 || TARGET_BANDS.nontilting.nominal !== 0.22) fail('non-tilting target band changed');
-  if (TARGET_BANDS.tilting.alphaNominal !== 1 || TARGET_BANDS.nontilting.alphaNominal !== 0.38) fail('nominal alpha changed');
-  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.85, 1.05])) fail('tilting alpha window changed');
+  if (TARGET_BANDS.tilting.alphaNominal !== 0.8 || TARGET_BANDS.nontilting.alphaNominal !== 0.38) fail('nominal alpha changed');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.6, 1.05])) fail('tilting alpha window changed');
+  if (ANISO_WINDOWS.tilting.flagLo !== 0.5 || ANISO_WINDOWS.tilting.flagHi !== 1.15) fail('tilting alpha flag limits changed');
   if (JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.25, 0.55])) fail('non-tilting alpha window changed');
   else ok('target tension bands are unchanged');
 
@@ -92,8 +93,8 @@ export async function communityChecks({ fail, ok, root, core }) {
     [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.82, Tx: 0.82, Ty: 0.82, band: [0.85, 1.15] }, 'A little slack'],
     [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.18, Tx: 1.18, Ty: 1.18, band: [0.85, 1.15] }, 'A little tight'],
     [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.85, 1.15] }, 'Too tight'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.8, Ty: 1, band: [0.85, 1.15] }, 'Nearly on target'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.7, Ty: 1, band: [0.85, 1.15] }, 'Unbalanced'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.55, Ty: 1, band: [0.85, 1.15] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.45, Ty: 1, band: [0.85, 1.15] }, 'Unbalanced'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.189, Tx: 0.117, Ty: 0.306, band: [0.17, 0.27] }, 'On target'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.1, Tx: 0.062, Ty: 0.162, band: [0.17, 0.27] }, 'Too slack'],
     [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 1, Ty: 1, band: [0.85, 1.15], band90: [0.8, 1.2] }, 'Nearly on target'],

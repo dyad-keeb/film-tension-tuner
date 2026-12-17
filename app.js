@@ -389,6 +389,11 @@ function drawBalanceTargetLabel(g, fx, fy, boxes, segs, ray, P) {
       for (const u of [-1, -0.5, 0, 0.5, 1]) for (const v of [-1, 0, 1]) pts.push([x + u * hw * ux[0] + v * hh * uy[0], y + u * hw * ux[1] + v * hh * uy[1]]);
       const inCount = pts.filter(([px, py]) => inside(px, py)).length;
       if (pad === 0 ? inCount < pts.length : inCount > 0) continue;   // inside: fully in zone; outside: fully out of zone
+      if (pad > 0) {
+        let edge = Infinity;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) for (const [px, py] of pts) edge = Math.min(edge, dSeg(px, py, poly[j], poly[i]));
+        if (edge < 4) continue;
+      }
       if (boxes.some((q) => q && b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
       let d = Infinity; for (const [A, B] of segsPx) for (const [px, py] of pts) d = Math.min(d, dSeg(px, py, A, B));
       if (d < 3.5) continue;

@@ -245,7 +245,7 @@ export function datasetGroups(entries) {
         if (da < db) rep = e;
       }
     }
-    const nominal = rep && rep.vat_type === 'nontilting' ? 0.38 : 1;
+    const nominal = rep && rep.vat_type === 'nontilting' ? core.TARGET_ALPHA.nontilting : core.TARGET_ALPHA.tilting;
     out.push({
       printerId,
       printerName: rep.printer_name || printerId,
