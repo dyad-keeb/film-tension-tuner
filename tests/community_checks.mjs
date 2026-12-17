@@ -232,6 +232,12 @@ export async function communityChecks({ fail, ok, root, core }) {
     if (bad) { asciiOk = false; fail(fn + ' has a non-keyboard character ' + JSON.stringify(bad[0])); }
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
+  const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
+  for (const bit of ['How it works', 'v-t0', 'v-alpha', 'v-ll', 'v-air', 'Data fit quality', 'Tension quality', '2 pi', 'air_table.json', 'Back to tuner']) {
+    if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
+  }
+  if (/\b[xy]\b/.test(how.replace(/max-width|text-decoration|viewport/g, ''))) fail('how-it-works.html uses an x or y axis name');
+  else ok('how it works page has the workflow and the color-coded formulas');
 }
 
 export async function communityPageChecks(page, { fail, ok }) {
@@ -245,6 +251,7 @@ export async function communityPageChecks(page, { fail, ok }) {
       legend: document.getElementById('commLegend').textContent,
       chips: [...document.querySelectorAll('#commLegend .comm-chip')].map((b) => ({ id: b.getAttribute('data-id'), on: b.getAttribute('aria-pressed'), name: b.textContent })),
       curves: (window.__ftt.communityCurves || []).map((c) => ({ printerId: c.printerId, k: c.k, alpha: c.alpha, color: c.color, L_long_mm: c.L_long_mm, L_short_mm: c.L_short_mm })),
+      zones: window.__ftt.compareZones || [],
       printerMenu: !!document.getElementById('commPrinter'),
       privacy: document.getElementById('sharePrivacy').textContent,
       fitName: document.querySelector('#results .ro-row:nth-child(5) .ro-name').textContent,
@@ -259,6 +266,22 @@ export async function communityPageChecks(page, { fail, ok }) {
   else ok('selected printer with no approved rows says "No data for this printer yet!"');
   if (!/Audio is never uploaded or saved/.test(ui.privacy) || !/extracted numeric tension and modal data/.test(ui.privacy)) fail('privacy notice: ' + ui.privacy);
   else ok('submission UI says audio is never uploaded or saved');
+  const tune = await page.evaluate(() => ({
+    mode: window.__ftt.plotMode,
+    blue: window.__ftt.tuneBlue,
+    points: (window.__ftt.communityPoints || []).length,
+    curves: (window.__ftt.communityCurves || []).length,
+    spec: getComputedStyle(document.getElementById('specFig')).display !== 'none',
+    communityPane: document.getElementById('paneCommunity').hidden,
+    how: !!document.querySelector('a[href="how-it-works.html"]'),
+  }));
+  if (tune.mode !== 'tune' || !tune.blue || tune.points || tune.curves || !tune.spec || !tune.communityPane) fail('Measure tab is showing community comparison: ' + JSON.stringify(tune));
+  else if (!tune.how) fail('How it works link is missing from the header');
+  else ok('Measure keeps the tuning plots free of community comparison');
+  fsMkdir();
+  await page.screenshot({ path: '/opt/cursor/artifacts/measure_tuning_tab.png', fullPage: true });
+  await page.click('#tabCommunity');
+  ui = await read();
   const balance = ui.points.filter((p) => p.plot === 'balance' && p.id === 'form-studio-1-factory');
   const strength = ui.points.filter((p) => p.plot === 'strength' && p.id === 'form-studio-1-factory');
   if (balance.length !== 1 || !balance[0].filled) fail('factory anchor is missing or not filled on Tension Balance: ' + JSON.stringify(ui.points));
@@ -274,8 +297,10 @@ export async function communityPageChecks(page, { fail, ok }) {
   const onCurve = curve && Math.abs(curve.k * Math.sqrt(0.189) - 115.4) / 115.4;
   if (!curve || curve.L_long_mm !== 202 || curve.L_short_mm !== 130 || !(onCurve < 0.03)) fail('Form Studio strength curve is ' + JSON.stringify(curve));
   else if (balance[0].color !== curve.color) fail('curve color does not match the printer marks');
-  else ok('Tension Strength draws the Form Studio curve through its own point');
-  fsMkdir();
+  else if (ui.curves.length !== 1) fail('community tab drew more than the toggled curve: ' + JSON.stringify(ui.curves));
+  else if (!ui.zones.length || ui.zones[0].color !== curve.color || ui.zones[0].color === '#0071e3' || ui.zones[0].color === '#1d8a4e') fail('target zone is not in the dataset color: ' + JSON.stringify(ui.zones));
+  else ok('only the toggled dataset is drawn, with its own curve and target color');
+  await page.screenshot({ path: '/opt/cursor/artifacts/community_compare_formstudio.png', fullPage: true });
   await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_tilting.png', fullPage: true });
 
   await page.select('#printerSel', 's4');
@@ -346,6 +371,24 @@ export async function communityPageChecks(page, { fail, ok }) {
   ui = await read();
   if (ui.hidden || !ui.points.some((p) => p.id === 'form-studio-1-factory')) fail('clearing the preview did not restore the seed dataset');
   else ok('preview data is not kept after the check');
+
+  const howPage = await page.browser().newPage();
+  await howPage.setViewport({ width: 1280, height: 900 });
+  const howUrl = new URL('how-it-works.html', page.url()).href;
+  await howPage.goto(howUrl, { waitUntil: 'networkidle0', timeout: 30000 });
+  const howText = await howPage.evaluate(() => ({
+    title: document.querySelector('h1') && document.querySelector('h1').textContent,
+    back: !!document.querySelector('a[href="index.html"]'),
+    colors: [...document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-mu, .v-air')].length,
+    formulas: document.querySelectorAll('.formula').length,
+    body: document.body.innerText,
+  }));
+  if (howText.title !== 'How it works' || !howText.back) fail('how it works page heading or back link: ' + JSON.stringify(howText));
+  else if (howText.colors < 12 || howText.formulas < 5) fail('how it works page is missing colored variables or formulas');
+  else if (!/consensus/.test(howText.body) || !/Data fit quality/.test(howText.body) || !/Tension quality/.test(howText.body)) fail('how it works page is missing the workflow');
+  else ok('how it works page explains the workflow with color-coded formulas');
+  await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
+  await howPage.close();
 }
 
 function fsMkdir() {

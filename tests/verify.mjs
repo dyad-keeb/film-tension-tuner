@@ -52,7 +52,7 @@ initialise initialised initialising finalise serialise
 localise localisation characterise realise realised realising
 calibre fibre`.split(/\s+/);
 const british = new Set(BRITISH);
-const scanFiles = ['index.html', 'app.js', 'audio_engine.js', 'physics_core.js', 'presets.js', 'styles.css', 'README.md', 'community.js', 'community_dataset.json', 'scripts/validate_community.mjs', '.github/ISSUE_TEMPLATE/community-tension.md', '.github/workflows/community-data.yml'];
+const scanFiles = ['index.html', 'app.js', 'audio_engine.js', 'physics_core.js', 'presets.js', 'styles.css', 'README.md', 'community.js', 'community_dataset.json', 'how-it-works.html', 'scripts/validate_community.mjs', '.github/ISSUE_TEMPLATE/community-tension.md', '.github/workflows/community-data.yml'];
 
 function spellcheck() {
   const word = /[A-Za-z']+/g;

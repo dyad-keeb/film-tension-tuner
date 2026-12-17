@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How it works - Film Tension Tuner</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="how">
+  <p class="how-back"><a class="linkbtn" href="index.html">Back to tuner</a></p>
+  <h1>How it works</h1>
+  <p class="lede">A dry film in open air rings like a drum. The pitch of that ring, and the spacing of its overtones, is the tension. This page is the path from the taps to the two quality readings.</p>
+
+  <div class="varkey" aria-label="Variable colors">
+    <span><b class="v v-ll">L<sub>long</sub></b> long side</span>
+    <span><b class="v v-ls">L<sub>short</sub></b> short side</span>
+    <span><b class="v v-tl">T<sub>long</sub></b> long-side tension</span>
+    <span><b class="v v-ts">T<sub>short</sub></b> short-side tension</span>
+    <span><b class="v v-t0">T<sub>0</sub></b> mean tension</span>
+    <span><b class="v v-alpha">alpha</b> long/short ratio</span>
+    <span><b class="v v-f">f(m,n)</b> mode frequency</span>
+    <span><b class="v v-mu">mu</b> film areal mass</span>
+    <span><b class="v v-air">G</b> air loading</span>
+  </div>
+
+  <h2>1. Three places to tap</h2>
+  <p>Hold the vat in the air, with the film clean and dry. Tap lightly, and wait at least 1 second so each ring dies before the next one.</p>
+  <p>Three taps in the center drive the breathing mode, <span class="v v-f">f(1,1)</span>. The whole sheet moves up and down together, so this is the pitch that carries <span class="v v-t0">T<sub>0</sub></span>.</p>
+  <p>Three taps near the long edge, then three near the short edge, push the sheet sideways in the pattern of the higher breathing modes <span class="v v-f">f(3,1)</span> and <span class="v v-f">f(5,1)</span>. Those overtones are louder on one axis than the other, so their spacing relative to <span class="v v-f">f(1,1)</span> carries <span class="v v-alpha">alpha</span>.</p>
+
+  <h2>2. From the recording to the peaks</h2>
+  <p>Each tap is found from a rise in the sound level. The useful ring is the stretch that follows, starting a few milliseconds after the hit and lasting up to about 0.6 seconds. A tap that dies in under 0.15 seconds is skipped.</p>
+  <p>Every kept tap is turned into a spectrum. A peak has to show up in at least half of the taps, within a couple of hertz, before it counts. That consensus list is what the model is asked to explain. One-off knocks and room noise do not become tension.</p>
+
+  <h2>3. The film, then the air</h2>
+  <p>The sheet itself is only its areal mass. Thickness is in millimeters and density is in kilograms per cubic meter, so the areal mass in kilograms per square meter is</p>
+  <p class="formula"><span class="v v-mu">mu</span> = <span class="v v-mu">rho</span> <span class="v v-mu">h</span> / 1000</p>
+  <p>Mean tension and the long/short split are defined together. <span class="v v-t0">T<sub>0</sub></span> is the geometric mean, in newtons per millimeter. <span class="v v-alpha">alpha</span> is the ratio along the long side over the short side.</p>
+  <p class="formula">
+    <span class="v v-alpha">alpha</span> =
+    <span class="frac"><span class="n"><span class="v v-tl">T<sub>long</sub></span></span><span class="d"><span class="v v-ts">T<sub>short</sub></span></span></span>
+  </p>
+  <p class="formula">
+    <span class="v v-t0">T<sub>0</sub></span> =
+    <span class="sqrt"><span class="sqrt-body"><span class="v v-tl">T<sub>long</sub></span> <span class="v v-ts">T<sub>short</sub></span></span></span>
+  </p>
+  <p class="formula">
+    <span class="v v-tl">T<sub>long</sub></span> = <span class="v v-t0">T<sub>0</sub></span>
+    <span class="sqrt"><span class="sqrt-body"><span class="v v-alpha">alpha</span></span></span>
+  </p>
+  <p class="formula">
+    <span class="v v-ts">T<sub>short</sub></span> =
+    <span class="frac"><span class="n"><span class="v v-t0">T<sub>0</sub></span></span><span class="d"><span class="sqrt"><span class="sqrt-body"><span class="v v-alpha">alpha</span></span></span></span></span>
+  </p>
+  <p>In the solver the mean tension is converted to newtons per meter, <span class="v v-t0">T</span> = 1000 <span class="v v-t0">T<sub>0</sub></span>. The long side is lined up with the first axis of the basis, so the stiffness of basis shape i is</p>
+  <p class="formula">
+    <span class="v v-t0">K<sub>i</sub></span> = <span class="v v-t0">T</span>
+    ( <span class="sqrt"><span class="sqrt-body"><span class="v v-alpha">alpha</span></span></span> <span class="v v-ll">k<sub>long,i</sub></span>
+    + <span class="v v-ls">k<sub>short,i</sub></span> /
+    <span class="sqrt"><span class="sqrt-body"><span class="v v-alpha">alpha</span></span></span> )
+  </p>
+  <p><span class="v v-ll">k<sub>long</sub></span> and <span class="v v-ls">k<sub>short</sub></span> come from <span class="note">air_table.json</span>, interpolated at the aspect ratio <span class="v v-ls">L<sub>short</sub></span> / <span class="v v-ll">L<sub>long</sub></span> and scaled to the real window. They are the curvature of each basis shape. They are not a second tension.</p>
+  <p>The air under and around the film adds mass. For a vat held in open air the added-mass matrix is</p>
+  <p class="formula">
+    <span class="v v-air">G<sub>ij</sub></span> = <span class="v v-air">rho<sub>air</sub></span> <span class="v v-air">A<sub>ij</sub></span>
+    + <span class="v v-air">rho<sub>air</sub></span> <span class="v v-air">H</span>
+    <span class="frac"><span class="n"><span class="v v-air">V<sub>i</sub></span> <span class="v v-air">V<sub>j</sub></span></span><span class="d">Area</span></span>
+  </p>
+  <p><span class="v v-air">rho<sub>air</sub></span> is 1.204 kg/m<sup>3</sup>. <span class="v v-air">H</span> is the wall height above the film. <span class="v v-air">V</span> is how much net volume that shape displaces. <span class="v v-air">A</span> is the open-air coupling, also from the air table. The mass the solver actually diagonalizes is</p>
+  <p class="formula"><span class="v v-mu">M<sub>ij</sub></span> = <span class="v v-mu">mu</span> (on the diagonal) + <span class="v v-air">G<sub>ij</sub></span></p>
+  <p>Frequency is the eigenvalue of stiffness against that mass:</p>
+  <p class="formula">
+    <span class="v v-t0">K</span> c = (2 pi <span class="v v-f">f</span>)<sup>2</sup> <span class="v v-mu">M</span> c
+  </p>
+  <p class="formula">
+    <span class="v v-f">f</span> =
+    <span class="frac"><span class="n"><span class="sqrt"><span class="sqrt-body">eigenvalue</span></span></span><span class="d">2 pi</span></span>
+  </p>
+  <p>Extra mass in <span class="v v-air">G</span> lowers every frequency. The breathing mode <span class="v v-f">f(1,1)</span> moves a lot of air, so it drops the most. A dipole-like higher mode has almost no net volume, so the air barely loads it and its frequency stays closer to the vacuum value. That is why a vat sitting flat on the bench, where the air cannot move, loses <span class="v v-f">f(1,1)</span> and can read far too tight.</p>
+
+  <h2>4. How tension is solved</h2>
+  <p>Overall tension raises every frequency together, roughly with the square root of <span class="v v-t0">T<sub>0</sub></span>. The ratio of two frequencies therefore barely depends on <span class="v v-t0">T<sub>0</sub></span>. It does depend on <span class="v v-alpha">alpha</span>, on <span class="v v-ll">L<sub>long</sub></span> and <span class="v v-ls">L<sub>short</sub></span>, and on <span class="v v-air">G</span>.</p>
+  <p>The fit tries a grid of <span class="v v-alpha">alpha</span> values. For each guess it builds the air-loaded modes and asks which measured peaks they explain. The guess that lines the overtones up with the peaks is kept. With <span class="v v-alpha">alpha</span> fixed, the model frequency at 1 N/mm is a constant <span class="v v-f">k</span>, and the measured fundamental sets the scale:</p>
+  <p class="formula"><span class="v v-f">f(1,1)</span> = <span class="v v-f">k</span> <span class="sqrt"><span class="sqrt-body"><span class="v v-t0">T<sub>0</sub></span></span></span></p>
+  <p class="formula">
+    <span class="v v-t0">T<sub>0</sub></span> =
+    <span class="frac"><span class="n"><span class="v v-f">f(1,1)</span></span><span class="d"><span class="v v-f">k</span></span></span>
+    <sup>2</sup>
+  </p>
+  <p><span class="v v-tl">T<sub>long</sub></span> and <span class="v v-ts">T<sub>short</sub></span> then follow from <span class="v v-t0">T<sub>0</sub></span> and <span class="v v-alpha">alpha</span> above. On a tilting vat the band that matters is <span class="v v-ts">T<sub>short</sub></span>. On a non-tilting vat it is <span class="v v-t0">T<sub>0</sub></span>. Those bands are 0.85 to 1.15 N/mm and 0.17 to 0.27 N/mm. A healthy <span class="v v-alpha">alpha</span> is 0.85 to 1.05 on a tilting vat and 0.25 to 0.55 on a non-tilting vat.</p>
+
+  <h2>5. Two different quality readings</h2>
+  <p>Data fit quality is only about the recording and the modal match. It is Excellent when the taps are clean: at least 3 taps, mode frequencies within 2 percent of the model, signal-to-noise ratio of at least 18 dB, taps that agree with each other, and a confident identification of <span class="v v-f">f(1,1)</span> plus confirming modes. It is Poor when the audio is unusable, the (1,1) mode is missing, the residual is worse than 2 percent, or the mode lock is weak. Anything else that still matches within 2 percent is Good.</p>
+  <p>Tension quality ignores how pretty the spectrum was and only asks where the solved tension sits in the target band. On target means the band value is inside the band and <span class="v v-alpha">alpha</span> is in the healthy window. Nearly on target means it is inside but <span class="v v-alpha">alpha</span> is only close, or the uncertainty crosses the edge. A little slack or a little tight is just outside the band. Too slack and too tight are well outside. Unbalanced means the level is in the band but <span class="v v-alpha">alpha</span> is outside the window the vat type wants.</p>
+  <p class="note">Audio never leaves the browser. A community submission, if you choose to send one, contains only these extracted numbers.</p>
+</main>
+</body>
+</html>

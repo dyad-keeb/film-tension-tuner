@@ -91,6 +91,7 @@ function setBanner(state, text) {
 const IDLE_TEXT = '3x taps in center, 3x taps near long edge, 3x taps near short edge.';
 function updateBanner() {
   if (st.tab === 'match') { setBanner('match', 'Play the target chime, tap your dry film, and compare by ear.'); return; }
+  if (st.tab === 'community') { setBanner('idle', 'Each color is one printer. Turn datasets on or off to compare them.'); return; }
   if (st.recording) { setBanner('rec', $('guideStep').textContent + '. Wait at least 1s between taps.'); return; }
   const r = st.result;
   if (!r) { setBanner('idle', IDLE_TEXT); return; }
@@ -200,17 +201,16 @@ function drawSpectrum() {
 }
 
 function drawCal() {
+  if (st.tab === 'community') { drawCompareStrength(); return; }
   const { g, w, h } = prep($('calCv')); window.__ftt.calLabel = null; if (!st.cal) return;
-  const pts = st.cal.points; let fmaxv = pts[pts.length - 1].f_v2 * 1.07 * 1.05;
+  const pts = st.cal.points, fmaxv = pts[pts.length - 1].f_v2 * 1.07 * 1.05;
   const m = st.tab === 'measure' ? measured() : null;
   const measA = m ? assessment(m).alpha : core.targetAlpha(st.p.kind);
   const kT = st.p.kind === 'tilting' ? Math.sqrt(measA) : 1;
   const blo = st.p.lo * kT, bhi = st.p.hi * kT;
   let T = null, f = null; const k = st.cal.k_hz_at_1N_per_mm.v2;
   if (m) { T = m.T0_N_per_mm; f = m.f11_hz; } else { T = st.targetT0; f = k * Math.sqrt(T); }
-  let Tmax = Math.max(pts[pts.length - 1].T0, bhi * 1.3, T * 1.6);
-  const extent = communityStrengthExtent(Tmax, fmaxv);
-  Tmax = extent.Tmax; fmaxv = extent.fmax;
+  const Tmax = Math.max(pts[pts.length - 1].T0, bhi * 1.3, T * 1.6);
   const x0 = 44, x1 = w - 14, y0 = 62, y1 = h - 32, fx = (v) => x0 + (x1 - x0) * v / Tmax, fy = (v) => y1 - (y1 - y0) * v / fmaxv;
   window.__ftt.plots.strength = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: Tmax, yMax: fmaxv };
   g.fillStyle = 'rgba(29,138,78,.08)'; g.fillRect(fx(blo), y0, fx(Math.min(bhi, Tmax)) - fx(blo), y1 - y0);
@@ -221,8 +221,6 @@ function drawCal() {
   g.beginPath(); pts.forEach((p, i) => { const x = fx(p.T0 * 1.07), y = fy(p.f_v2); i ? g.lineTo(x, y) : g.moveTo(x, y); });
   for (let i = pts.length - 1; i >= 0; i--) g.lineTo(fx(pts[i].T0 * 0.93), fy(pts[i].f_v2)); g.closePath(); g.fillStyle = 'rgba(0,113,227,.08)'; g.fill();
   g.beginPath(); g.strokeStyle = C.blue; g.lineWidth = 1.8; pts.forEach((p, i) => { const x = fx(p.T0), y = fy(p.f_v2); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
-  const commCurvePts = drawCommunityCurves(g, fx, fy, Tmax, fmaxv, x0, y0, x1, y1);
-  const commHit = drawCommunityPlot(g, 'strength', fx, fy, Tmax, fmaxv, null);
   if (!measureIdle() && T !== null && T <= Tmax) {
     g.fillStyle = 'rgba(0,113,227,.18)'; g.beginPath(); g.arc(fx(T), fy(f), 9, 0, 7); g.fill();
     g.fillStyle = C.blue; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(fx(T), fy(f), 4.5, 0, 7); g.fill(); g.stroke();
@@ -230,7 +228,7 @@ function drawCal() {
     const txt = f.toFixed(1) + ' Hz, ' + T.toFixed(3) + ' N/mm';
     g.font = '500 11px ' + SANS;
     const tw = g.measureText(txt).width, th = 13, px = fx(T), py = fy(f);
-    const curvePts = commCurvePts.slice(); pts.forEach((p) => { curvePts.push([fx(p.T0), fy(p.f_v2)]); curvePts.push([fx(p.T0 * 1.07), fy(p.f_v2)]); curvePts.push([fx(p.T0 * 0.93), fy(p.f_v2)]); });
+    const curvePts = []; pts.forEach((p) => { curvePts.push([fx(p.T0), fy(p.f_v2)]); curvePts.push([fx(p.T0 * 1.07), fy(p.f_v2)]); curvePts.push([fx(p.T0 * 0.93), fy(p.f_v2)]); });
     const curveHit = (b) => curvePts.some(([x, y]) => x >= b[0] - 2 && x <= b[2] + 2 && y >= b[1] - 2 && y <= b[3] + 2);
     const cands = [];
     for (const dy of [-14, 20, -28, 34, -42, 48]) for (const dx of [12, -12, 0, 26, -26]) cands.push([dx, dy]);
@@ -242,7 +240,6 @@ function drawCal() {
       if (b[1] < y0 + 1 || b[3] > y1 - 2) continue;
       if (px + 10 >= b[0] && px - 10 <= b[2] && py + 10 >= b[1] && py - 10 <= b[3]) continue;   // the point marker
       if (curveHit(b)) continue;
-      if (commHit(b)) continue;
       best = { L, base, b }; break;
     }
     if (!best) { const L = Math.max(x0 + 6, Math.min(px - tw / 2, x1 - 6 - tw)), base = y0 + th + 2; best = { L, base, b: [L - 3, base - th + 2, L + tw + 3, base + 4] }; }
@@ -271,6 +268,7 @@ function drawHealthyZone(g, fx, fy, xmax, ymax) {
   g.restore();
 }
 function drawCross() {
+  if (st.tab === 'community') { drawCompareBalance(); return; }
   const { g, w, h } = prep($('crossCv')); const X = st.cross; if (!X || !X.lines.length) return;
   const { Tl: Tx, Ts: Ty } = lsTensions(X.point.Tx, X.point.Ty);
   const x0 = 44, x1 = w - 14, y0 = 62, y1 = h - 32;
@@ -302,7 +300,6 @@ function drawCross() {
   const hit = (bx) => boxes.some((q) => overlaps(bx, q));
   const P = [fx(Tx), fy(Ty)];
   if (!idle) boxes.push([P[0] - 12, P[1] - 12, P[0] + 12, P[1] + 12]);
-  drawCommunityPlot(g, 'balance', fx, fy, xmax, ymax, boxes);
   // alpha label: rotated to the ray's screen angle, centered on the ray
   window.__ftt.alphaLabel = null;
   if (ray) {
@@ -415,6 +412,9 @@ function drawAll() {
   window.__ftt.communityPoints = [];
   window.__ftt.communityCurves = [];
   window.__ftt.drawn = { measureIdle: measureIdle() };
+  window.__ftt.plotMode = st.tab === 'community' ? 'compare' : 'tune';
+  window.__ftt.tuneBlue = st.tab !== 'community';
+  document.body.dataset.tab = st.tab;
   syncPrinterToggles();
   drawSpectrum(); drawCross(); drawCal();
   renderCommunityChrome();
@@ -579,10 +579,15 @@ function togglePlay() {
   syncPlay();
 }
 function setTab(t) {
-  st.tab = t; $('tabMeasure').classList.toggle('active', t === 'measure'); $('tabMatch').classList.toggle('active', t === 'match');
-  $('tabMeasure').setAttribute('aria-selected', t === 'measure'); $('tabMatch').setAttribute('aria-selected', t === 'match');
-  $('paneMeasure').hidden = t !== 'measure'; $('paneMatch').hidden = t !== 'match';
-  if (t === 'measure') { synth.stop(); syncPlay(); }
+  st.tab = t;
+  for (const [id, name] of [['tabMeasure', 'measure'], ['tabMatch', 'match'], ['tabCommunity', 'community']]) {
+    $(id).classList.toggle('active', t === name);
+    $(id).setAttribute('aria-selected', String(t === name));
+  }
+  $('paneMeasure').hidden = t !== 'measure';
+  $('paneMatch').hidden = t !== 'match';
+  $('paneCommunity').hidden = t !== 'community';
+  if (t !== 'match') { synth.stop(); syncPlay(); }
   recompute();
 }
 
@@ -593,17 +598,82 @@ function communityListed() {
   return community.selectEntries(communitySourceEntries(), { printer: 'all', source: communityFilmSource(), includeOutliers: true });
 }
 function visibleCommunityEntries() {
-  if (!($('commShow') && $('commShow').checked)) return [];
   return communityListed().filter((e) => !st.communityOff.has(e.printer_id));
 }
-function communityStrengthExtent(Tmax, fmax) {
-  let t = Tmax, f = fmax;
-  for (const e of visibleCommunityEntries()) {
-    if (e.T0_N_per_mm > 0 && e.T0_N_per_mm <= Tmax * 1.35) t = Math.max(t, e.T0_N_per_mm * 1.12);
-    const hz = e.modes_hz && e.modes_hz['1,1'];
-    if (hz > 0 && hz <= fmax * 1.35) f = Math.max(f, hz * 1.12);
+function hexAlpha(hex, a) {
+  const n = parseInt(String(hex || '#888888').slice(1), 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+function compareSets() {
+  const ids = [...new Set(communityListed().map((e) => e.printer_id))].sort();
+  return community.datasetGroups(visibleCommunityEntries()).map((g) => {
+    const kind = g.vat_type === 'nontilting' ? 'nontilting' : 'tilting';
+    const band = TARGET_BANDS[kind];
+    const healthy = core.ANISO_WINDOWS[kind].healthy;
+    const alpha = g.alpha > 0 ? g.alpha : band.alphaNominal;
+    const kT = kind === 'tilting' ? Math.sqrt(alpha) : 1;
+    return { ...g, kind, alpha, color: community.printerColor(g.printer_id, ids), k: communityCurveK({ ...g, alpha }), tLo: band.lo * kT, tHi: band.hi * kT, bandLo: band.lo, bandHi: band.hi, aLo: healthy[0], aHi: healthy[1] };
+  });
+}
+function zonePolygon(set) {
+  const { kind, aLo, aHi, bandLo, bandHi } = set;
+  if (kind === 'tilting') return [[aLo * bandLo, bandLo], [aHi * bandLo, bandLo], [aHi * bandHi, bandHi], [aLo * bandHi, bandHi]];
+  const pts = [], N = 24;
+  for (let i = 0; i <= N; i++) { const a = aLo * (aHi / aLo) ** (i / N); pts.push([bandLo * Math.sqrt(a), bandLo / Math.sqrt(a)]); }
+  for (let i = N; i >= 0; i--) { const a = aLo * (aHi / aLo) ** (i / N); pts.push([bandHi * Math.sqrt(a), bandHi / Math.sqrt(a)]); }
+  return pts;
+}
+function drawCompareBalance() {
+  const { g, w, h } = prep($('crossCv'));
+  const sets = compareSets();
+  const entries = visibleCommunityEntries();
+  let xmax = 0.35, ymax = 0.45;
+  for (const set of sets) for (const [x, y] of zonePolygon(set)) { xmax = Math.max(xmax, x); ymax = Math.max(ymax, y); }
+  for (const e of entries) { xmax = Math.max(xmax, e.T_long_N_per_mm || 0); ymax = Math.max(ymax, e.T_short_N_per_mm || 0); }
+  xmax *= 1.18; ymax *= 1.18;
+  const x0 = 44, x1 = w - 14, y0 = 28, y1 = h - 32;
+  const fx = (v) => x0 + (x1 - x0) * v / xmax, fy = (v) => y1 - (y1 - y0) * v / ymax;
+  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax };
+  axes(g, x0, y0, x1, y1, niceTicks(0, xmax, 5), niceTicks(0, ymax, 5), fx, fy, 'T_long (N/mm)', 'T_short (N/mm)');
+  g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+  g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+  for (const set of sets) {
+    const poly = zonePolygon(set);
+    g.beginPath(); poly.forEach(([x, y], i) => { i ? g.lineTo(fx(x), fy(y)) : g.moveTo(fx(x), fy(y)); }); g.closePath();
+    g.fillStyle = hexAlpha(set.color, 0.16); g.fill();
+    g.strokeStyle = hexAlpha(set.color, 0.55); g.lineWidth = 1.2; g.stroke();
   }
-  return { Tmax: t, fmax: f };
+  g.restore();
+  drawCommunityPlot(g, 'balance', fx, fy, xmax, ymax, null);
+  if ($('crossFoot')) $('crossFoot').textContent = sets.length ? 'Each color is that printer\'s target zone.' : ' ';
+}
+function drawCompareStrength() {
+  const { g, w, h } = prep($('calCv')); window.__ftt.calLabel = null;
+  const sets = compareSets();
+  const entries = visibleCommunityEntries();
+  let Tmax = 0.35, fmax = 60;
+  for (const set of sets) {
+    Tmax = Math.max(Tmax, set.tHi * 1.55);
+    if (set.k > 0) fmax = Math.max(fmax, set.k * Math.sqrt(set.tHi * 1.55) * 1.08);
+  }
+  for (const e of entries) {
+    if (e.T0_N_per_mm > 0) Tmax = Math.max(Tmax, e.T0_N_per_mm * 1.25);
+    const hz = e.modes_hz && e.modes_hz['1,1'];
+    if (hz > 0) fmax = Math.max(fmax, hz * 1.18);
+  }
+  const x0 = 44, x1 = w - 14, y0 = 28, y1 = h - 32;
+  const fx = (v) => x0 + (x1 - x0) * v / Tmax, fy = (v) => y1 - (y1 - y0) * v / fmax;
+  window.__ftt.plots.strength = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: Tmax, yMax: fmax };
+  axes(g, x0, y0, x1, y1, niceTicks(0, Tmax, 5), niceTicks(0, fmax, 5), fx, fy, 'T_0 (N/mm)', 'f(1,1) (Hz)');
+  g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+  for (const set of sets) {
+    const xA = fx(Math.max(0, Math.min(set.tLo, Tmax))), xB = fx(Math.max(0, Math.min(set.tHi, Tmax)));
+    g.fillStyle = hexAlpha(set.color, 0.14); g.fillRect(Math.min(xA, xB), y0, Math.abs(xB - xA), y1 - y0);
+  }
+  drawCommunityCurves(g, fx, fy, Tmax, fmax, x0, y0, x1, y1);
+  drawCommunityPlot(g, 'strength', fx, fy, Tmax, fmax, null);
+  window.__ftt.tuneBlue = false;
+  window.__ftt.compareZones = sets.map((s) => ({ printerId: s.printerId, color: s.color }));
 }
 function communityCurveK(group) {
   if (!(group.L_long_mm > 0 && group.L_short_mm > 0 && group.film_thickness_mm > 0 && group.alpha > 0)) return null;
@@ -647,8 +717,7 @@ function drawCommunityCurves(g, fx, fy, Tmax, fmaxv, x0, y0, x1, y1) {
 }
 function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
   const pts = [];
-  const show = $('commShow') && $('commShow').checked;
-  if (!show) return () => false;
+  if (st.tab !== 'community') return () => false;
   window.__ftt.communityPoints = window.__ftt.communityPoints || [];
   const selected = visibleCommunityEntries();
   const ids = [...new Set(communityListed().map((e) => e.printer_id))].sort();
@@ -715,8 +784,7 @@ function renderCommunityChrome() {
   for (const p of window.__ftt.communityPoints || []) if (!drawn.some((q) => q.id === p.id)) drawn.push(p);
   const summary = $('commSummary');
   if (!summary) return;
-  const show = $('commShow') && $('commShow').checked;
-  if (!show || !drawn.length) { summary.textContent = ''; return; }
+  if (st.tab !== 'community' || !drawn.length) { summary.textContent = ''; return; }
   const shownIds = [...new Set(drawn.map((p) => p.printerId))];
   let text = '';
   if (!approvedHere.length) text = drawn.length === 1 ? 'Showing 1 measurement from another printer.' : 'Showing ' + drawn.length + ' measurements from other printers.';
@@ -823,7 +891,7 @@ async function init() {
   $('subSource').onchange = () => { $('subNote').dataset.lock = ''; refreshShare(); };
   $('subGh').onclick = submitShare;
   $('subCopy').onclick = copyShare;
-  for (const id of ['commShow', 'commSource']) $(id).onchange = () => drawAll();
+  $('commSource').onchange = () => drawAll();
   $('filmSel').onchange = () => { st.film = FILMS.find((p) => p.id === $('filmSel').value); applyPreset(); };
   $('dimsBtn').onclick = () => { const d = $('dims'); d.hidden = !d.hidden; $('dimsBtn').setAttribute('aria-expanded', String(!d.hidden)); };
   $('inKind').addEventListener('change', (ev) => {
@@ -837,7 +905,7 @@ async function init() {
     $('inLo').value = bd.lo; $('inHi').value = bd.hi;
   });
   for (const id of ['inLx', 'inLy', 'inWall', 'inT', 'inRho', 'inKind', 'inLo', 'inHi', 'inSetup', 'inAniso']) $(id).addEventListener('change', () => { st.edited = true; readInputs(); refreshMeta(); if (st.result) renderResults(st.result, st.resultLabel, st.resultMs); recompute(); guideUpdate(st.recording); });
-  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match');
+  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match'); $('tabCommunity').onclick = () => setTab('community');
   $('fileIn').onchange = onFile; $('recBtn').onclick = toggleRec;
   $('playBtn').onclick = togglePlay;
   $('styleTap').onclick = () => { st.style = 'tap'; $('styleTap').classList.add('active'); $('styleDrone').classList.remove('active'); synth.set({ style: 'tap' }); };
