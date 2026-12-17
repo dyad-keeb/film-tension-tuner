@@ -260,12 +260,12 @@ body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 .how h1{font-size:28px;font-weight:600;letter-spacing:-.02em;margin:0 0 18px}
 .how h2{font-size:15px;font-weight:600;letter-spacing:-.01em;margin:26px 0 8px}
 .how figure{margin:8px 0 18px}
-.how figure img{width:100%;height:auto;display:block;background:#fff}
+.how figure img{width:100%;height:auto;display:block;background:#fff;border-radius:12px}
 .how figcaption{margin-top:6px;font-size:12px;color:var(--muted);line-height:1.4}
 .how p{margin:0 0 12px}
 .how .katex-display{margin:0.6em 0 1em}
 .v{font-weight:600}
 .v-ll{color:#3d6d8c}.v-ls{color:#6d5b86}.v-tl{color:#8d5e45}.v-ts{color:#3e7568}
 .v-t0{color:#2f6b4c}.v-alpha{color:#8a6232}.v-f{color:#3a5f86}.v-mu{color:#6b5346}.v-air{color:#4f6578}
-.formula{margin:10px 0 16px;overflow-x:auto}
+.formula{margin:10px 0 16px}
 .how .note{color:var(--muted);font-size:13px}

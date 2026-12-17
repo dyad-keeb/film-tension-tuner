@@ -24,8 +24,8 @@
   <p>We keep the ring from each tap and turn it into a spectrum. A tone only counts if it shows up in the taps we kept, within a couple of hertz from tap to tap. That list of peaks is what the model has to match.</p>
   <p>Here is that list for the Form Studio 1 in Stuff Made Here's teardown. The vat is a 202 by 130 mm free window with 0.127 mm PFA, held in open air, two finger taps. The same four tones ring after both hits.</p>
   <figure>
-    <img src="how/form-studio-spectrogram.svg" alt="Spectrogram of the two Form Studio 1 taps, with tone bands at the measured modes">
-    <figcaption>Time against frequency for the two Form Studio 1 taps. Each hit starts the same horizontal bands.</figcaption>
+    <img src="how/form-studio-spectrogram.png" alt="Spectrogram of the two Form Studio 1 finger taps">
+    <figcaption>Two finger taps on the Form Studio 1. Each hit rings, then the tones hold as horizontal bands at 115.4, 185.7, and 271.0 Hz.</figcaption>
   </figure>
   <figure>
     <img src="how/form-studio-spectrum.svg" alt="Spectrum of the Form Studio 1 taps with modes labeled">
@@ -44,9 +44,9 @@
   <p class="formula">\muu = \rho \, t</p>
   <p><span class="v v-air">beta(m,n)</span> is the added air-mass ratio for that mode. It is how much surrounding air the vibrating film has to push, relative to the film's own mass. We compute it from the vat shape and the air density before we know the tension. The breathing mode has to move a lot of air, so its <span class="v v-air">beta</span> is large. A dipole such as (1,2) moves air one way and the other, so its <span class="v v-air">beta</span> is smaller.</p>
   <p>With those pieces, a rectangular film in air rings at</p>
-  <p class="formula">\begin{aligned}\freq_{mn}^{2}&=\frac{1}{4\,\muu\,(1+\bet_{mn})}\\&\quad\left[\Tlong\left(\frac{m}{\Llong}\right)^{2}+\Tshort\left(\frac{n}{\Lshort}\right)^{2}\right]\end{aligned}</p>
+  <p class="formula">\freq_{mn}^{2}=\frac{1}{4\,\muu\,(1+\bet_{mn})}\left[\Tlong\left(\frac{m}{\Llong}\right)^{2}+\Tshort\left(\frac{n}{\Lshort}\right)^{2}\right]</p>
   <p>Modes that add half-waves along the long side, like (3,1) and (5,1), feel <span class="v v-tl">T<sub>long</sub></span>. Modes along the short side, like (1,2), feel <span class="v v-ts">T<sub>short</sub></span>. If you divide <span class="v v-f">f(m,n)</span> squared by <span class="v v-f">f(1,1)</span> squared, the overall tightness drops out. What is left is a ratio that depends on <span class="v v-alpha">alpha</span>:</p>
-  <p class="formula">\begin{aligned}\left(\frac{\freq_{mn}}{\freq_{11}}\right)^{2}&=\frac{1+\bet_{11}}{1+\bet_{mn}}\cdot\\&\frac{\alph\,(m/\Llong)^{2}+(n/\Lshort)^{2}}{\alph\,(1/\Llong)^{2}+(1/\Lshort)^{2}}\end{aligned}</p>
+  <p class="formula">\left(\frac{\freq_{mn}}{\freq_{11}}\right)^{2}=\frac{1+\bet_{11}}{1+\bet_{mn}}\cdot\frac{\alph\,(m/\Llong)^{2}+(n/\Lshort)^{2}}{\alph\,(1/\Llong)^{2}+(1/\Lshort)^{2}}</p>
   <p>So we sweep <span class="v v-alpha">alpha</span> until those ratios land on the peaks we measured. Once <span class="v v-alpha">alpha</span> is known, the (1,1) equation solves straight for the tensions. <span class="v v-air">beta(1,1)</span> is already known from the vat.</p>
   <p class="formula">\Tshort=\frac{4\,\muu\,(1+\bet_{11})\,\freq_{11}^{2}}{\alph/\Llong^{2}+1/\Lshort^{2}}</p>
   <p class="formula">\Tlong=\alph\,\Tshort</p>
@@ -94,6 +94,22 @@ document.querySelectorAll('.formula').forEach((el) => {
   el.textContent = '';
   katex.render(tex, el, { throwOnError: true, displayMode: true, output: 'html', macros: macros });
 });
+function fitFormulas() {
+  document.querySelectorAll('.formula').forEach((el) => {
+    const box = el.querySelector('.katex');
+    const display = el.querySelector('.katex-display');
+    if (!box || !display) return;
+    box.style.fontSize = '';
+    const avail = el.clientWidth;
+    const need = display.scrollWidth;
+    if (need > avail && avail > 0) {
+      const px = parseFloat(getComputedStyle(box).fontSize);
+      box.style.fontSize = (px * (avail - 4) / need) + 'px';
+    }
+  });
+}
+fitFormulas();
+window.addEventListener('resize', fitFormulas);
 </script>
 </body>
 </html>

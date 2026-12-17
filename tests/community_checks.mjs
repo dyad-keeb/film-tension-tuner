@@ -233,7 +233,7 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
   const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
-  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.svg', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
+  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
   if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in|Each tap shows up as a jump/.test(how)) fail('how-it-works.html still has the old phrasing');
@@ -397,6 +397,9 @@ export async function communityPageChecks(page, { fail, ok }) {
     mathml: document.querySelectorAll('.katex-mathml, math').length,
     radical: [...document.querySelectorAll('.sqrt')].map((el) => getComputedStyle(el, '::before').content),
     raw: document.body.innerText.includes('\\frac'),
+    spec: document.querySelector('img[src="how/form-studio-spectrogram.png"]') && document.querySelector('img[src="how/form-studio-spectrogram.png"]').naturalWidth,
+    overflow: [...document.querySelectorAll('.formula')].map((el) => el.querySelector('.katex-display').scrollWidth - el.clientWidth),
+    pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     body: document.body.innerText,
   }));
   if (howText.h1 !== 'How it works' || howText.header || !howText.back) fail('how it works chrome: ' + JSON.stringify({ h1: howText.h1, header: howText.header, back: howText.back }));
@@ -404,9 +407,18 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (howText.radical.length < 2 || howText.radical.some((c) => c && c !== 'none' && c !== 'normal')) fail('square roots have an extra radical: ' + JSON.stringify(howText.radical));
   else if (howText.imgs.length !== 4) fail('expected four figures, got ' + JSON.stringify(howText.imgs));
   else if (!/best way to do it/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
+  else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
   await howPage.setViewport({ width: 390, height: 844 });
+  const mobileFit = await howPage.evaluate(() => {
+    window.dispatchEvent(new Event('resize'));
+    return {
+    overflow: [...document.querySelectorAll('.formula')].map((el) => el.querySelector('.katex-display').scrollWidth - el.clientWidth),
+    pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  if (mobileFit.overflow.some((n) => n > 1) || mobileFit.pageOverflow > 1) fail('equations overflow on a phone: ' + JSON.stringify(mobileFit));
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works_mobile.png', fullPage: true });
   await howPage.close();
 }
