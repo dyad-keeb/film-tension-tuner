@@ -233,9 +233,12 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
   const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
-  for (const bit of ['How it works', 'v-t0', 'v-alpha', 'v-ll', 'v-air', 'Data fit quality', 'Tension quality', '2 pi', 'air_table.json', 'Back to tuner']) {
+  for (const bit of ['Back to tuner', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '\\textcolor', 'air_table.json', 'Data fit quality', 'Tension quality']) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
+  if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in/.test(how)) fail('how-it-works.html still has the old phrasing');
+  if (/<h1/.test(how) || /varkey/.test(how) || /Audio never leaves/.test(how)) fail('how-it-works.html still has a title, variable list, or footer note');
+  if (!fs.existsSync(path.join(root, 'vendor/katex/katex.min.js')) || !fs.existsSync(path.join(root, 'vendor/katex/fonts/KaTeX_Main-Regular.woff2'))) fail('vendored KaTeX files are missing');
   if (/\b[xy]\b/.test(how.replace(/max-width|text-decoration|viewport/g, ''))) fail('how-it-works.html uses an x or y axis name');
   else ok('how it works page has the workflow and the color-coded formulas');
 }
@@ -248,8 +251,10 @@ export async function communityPageChecks(page, { fail, ok }) {
       message: empty.textContent,
       hidden: empty.hidden,
       summary: document.getElementById('commSummary').textContent,
-      legend: document.getElementById('commLegend').textContent,
-      chips: [...document.querySelectorAll('#commLegend .comm-chip')].map((b) => ({ id: b.getAttribute('data-id'), on: b.getAttribute('aria-pressed'), name: b.textContent })),
+      legend: (document.querySelector('.comm-key') && document.querySelector('.comm-key').textContent) || '',
+      chips: [...document.querySelectorAll('#commLegend input[type=checkbox]')].map((b) => ({ id: b.getAttribute('data-id'), on: b.checked ? 'true' : 'false', name: b.parentElement.textContent })),
+      filmBoxes: ['commFactory', 'commUser'].map((id) => { const el = document.getElementById(id); return el && el.type === 'checkbox'; }),
+      dropdowns: document.querySelectorAll('#paneCommunity select').length,
       curves: (window.__ftt.communityCurves || []).map((c) => ({ printerId: c.printerId, k: c.k, alpha: c.alpha, color: c.color, L_long_mm: c.L_long_mm, L_short_mm: c.L_short_mm })),
       zones: window.__ftt.compareZones || [],
       printerMenu: !!document.getElementById('commPrinter'),
@@ -290,6 +295,8 @@ export async function communityPageChecks(page, { fail, ok }) {
   else ok('the factory anchor is also on Tension Strength');
   if (ui.printerMenu) fail('the single printer menu is still in the community card');
   const chip = ui.chips.find((c) => c.id === 'form-studio-1');
+  if (ui.dropdowns) fail('the community tab still has a dropdown');
+  if (!ui.filmBoxes.every(Boolean)) fail('film filters are not checkboxes');
   if (!chip || chip.on !== 'true' || !/Formlabs Form Studio 1/.test(chip.name)) fail('printer toggle is ' + JSON.stringify(ui.chips));
   else if (!/Filled marks are factory-installed/.test(ui.legend)) fail('legend key: ' + ui.legend);
   else ok('legend toggles each printer with its own color');
@@ -310,13 +317,13 @@ export async function communityPageChecks(page, { fail, ok }) {
   else ok('non-tilting view still shows the anchor and the empty-printer message');
   await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_nontilting.png', fullPage: true });
 
-  await page.click('#commLegend .comm-chip[data-id="form-studio-1"]');
+  await page.click('#commLegend input[data-id="form-studio-1"]');
   ui = await read();
   if (ui.points.length || ui.curves.length) fail('turning a printer off still drew it: ' + JSON.stringify(ui.points) + ' ' + JSON.stringify(ui.curves));
   else if (ui.chips.find((c) => c.id === 'form-studio-1').on !== 'false') fail('printer chip stayed on');
   else if (ui.message !== 'No data for this printer yet!') fail('turning a dataset off hid the empty-printer message');
   else ok('a printer toggle hides that dataset and keeps the empty message');
-  await page.click('#commLegend .comm-chip[data-id="form-studio-1"]');
+  await page.click('#commLegend input[data-id="form-studio-1"]');
   await page.select('#printerSel', 's4u');
 
   await page.setViewport({ width: 390, height: 844 });
@@ -327,7 +334,10 @@ export async function communityPageChecks(page, { fail, ok }) {
     window.__ftt.previewCommunity([
       { id: 's4u-factory', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 1, T_long_N_per_mm: 1, T_short_N_per_mm: 1, alpha: 1.1, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 190 } },
       { id: 's4u-user', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.95, T_long_N_per_mm: 0.9, T_short_N_per_mm: 1, alpha: 0.9, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 185 } },
-      { id: 's4-user', printer_id: 's4', printer_name: 'Elegoo Saturn 4', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.22, T_long_N_per_mm: 0.14, T_short_N_per_mm: 0.35, alpha: 0.4, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 80 } },
+      { id: 'fs1-factory', printer_id: 'form-studio-1', printer_name: 'Formlabs Form Studio 1', vat_type: 'nontilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 0.189, T_long_N_per_mm: 0.117, T_short_N_per_mm: 0.306, alpha: 0.38, L_long_mm: 202, L_short_mm: 130, wall_mm: 25, film_thickness_mm: 0.127, modes_hz: { '1,1': 115.4 } },
+      { id: 'fs1-user', printer_id: 'form-studio-1', printer_name: 'Formlabs Form Studio 1', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.21, T_long_N_per_mm: 0.13, T_short_N_per_mm: 0.34, alpha: 0.38, L_long_mm: 202, L_short_mm: 130, wall_mm: 25, film_thickness_mm: 0.127, modes_hz: { '1,1': 122 } },
+      { id: 'm7-factory', printer_id: 'm7', printer_name: 'Anycubic Photon Mono M7 / M7 Pro', vat_type: 'nontilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 0.2, T_long_N_per_mm: 0.13, T_short_N_per_mm: 0.31, alpha: 0.42, L_long_mm: 235, L_short_mm: 140, wall_mm: 30, film_thickness_mm: 0.127, modes_hz: { '1,1': 95 } },
+      { id: 'm7-user', printer_id: 'm7', printer_name: 'Anycubic Photon Mono M7 / M7 Pro', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.24, T_long_N_per_mm: 0.15, T_short_N_per_mm: 0.38, alpha: 0.4, L_long_mm: 235, L_short_mm: 140, wall_mm: 30, film_thickness_mm: 0.127, modes_hz: { '1,1': 105 } },
       { id: 's4u-odd', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'outlier', T0_N_per_mm: 1.3, T_long_N_per_mm: 1.3, T_short_N_per_mm: 1.3, alpha: 3, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 220 } },
       { id: 's4u-drop', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'excluded', T0_N_per_mm: 1.1, T_long_N_per_mm: 1.1, T_short_N_per_mm: 1.1, alpha: 1, L_long_mm: 100, L_short_mm: 50, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 200 } },
     ]);
@@ -345,29 +355,30 @@ export async function communityPageChecks(page, { fail, ok }) {
   if (!odd || !odd.outlier) fail('outlier was not tagged on the plot');
   else ok('outliers stay on the plot and are tagged');
   if (factory && user && factory.color !== user.color) fail('same printer got two colors');
-  const other = ui.points.find((p) => p.id === 's4-user');
+  const other = ui.points.find((p) => p.id === 'm7-user');
   if (factory && other && factory.color === other.color) fail('different printers share a color in this preview');
   else ok('different printers use different colors');
-  const both = ui.curves.map((c) => c.printerId).sort();
-  if (JSON.stringify(both) !== JSON.stringify(['s4', 's4u']) || Math.abs(ui.curves[0].k - ui.curves[1].k) < 1) fail('each toggled printer needs its own strength curve: ' + JSON.stringify(ui.curves));
+  const shown = ui.curves.map((c) => c.printerId).sort();
+  if (JSON.stringify(shown) !== JSON.stringify(['form-studio-1', 'm7', 's4u'])) fail('expected three printer curves, got ' + JSON.stringify(ui.curves));
+  else if (new Set(ui.curves.map((c) => c.k)).size < 3) fail('the three curves are not distinct: ' + JSON.stringify(ui.curves));
   else if (Math.abs(ui.curves.find((c) => c.printerId === 's4u').alpha - 1) > 1e-9) fail('outlier alpha moved the curve: ' + JSON.stringify(ui.curves));
-  else ok('Tension Strength draws one curve per toggled printer, ignoring outlier alpha');
-  await page.click('#commLegend .comm-chip[data-id="s4"]');
+  else if (ui.zones.length !== 3 || new Set(ui.zones.map((z) => z.color)).size < 3) fail('target zones are not one color per printer: ' + JSON.stringify(ui.zones));
+  else ok('three checked datasets each get a curve and a target color');
+  if (!ui.points.some((p) => p.filled) || !ui.points.some((p) => !p.filled)) fail('preview is missing a factory or user-adjusted mark');
+  await page.screenshot({ path: '/opt/cursor/artifacts/community_multi_datasets.png', fullPage: true });
+  await page.click('#commLegend input[data-id="m7"]');
   ui = await read();
-  if (ui.curves.some((c) => c.printerId === 's4') || ui.points.some((p) => p.printerId === 's4')) fail('the Saturn 4 toggle did not hide that dataset');
-  else if (!ui.curves.some((c) => c.printerId === 's4u')) fail('turning off one printer removed the other curve');
-  else ok('printer toggles compare any combination side by side');
-  await page.click('#commLegend .comm-chip[data-id="s4"]');
-  await page.evaluate(() => {
-    const src = document.getElementById('commSource');
-    src.value = 'factory';
-    src.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  if (ui.curves.some((c) => c.printerId === 'm7') || ui.points.some((p) => p.printerId === 'm7')) fail('the M7 checkbox did not hide that dataset');
+  else if (!ui.curves.some((c) => c.printerId === 's4u') || !ui.curves.some((c) => c.printerId === 'form-studio-1')) fail('turning off one printer removed the others');
+  else ok('printer checkboxes compare any combination side by side');
+  await page.click('#commLegend input[data-id="m7"]');
+  await page.click('#commUser');
   ui = await read();
-  if (ui.points.some((p) => p.id === 's4u-user' || p.id === 's4-user')) fail('factory film filter still drew user-adjusted points');
-  else ok('film filter hides user-adjusted points');
+  if (ui.points.some((p) => p.source === 'user-adjusted' || p.id === 's4u-user' || p.id === 'm7-user' || p.id === 'fs1-user')) fail('user-adjusted checkbox still drew those points');
+  else if (!ui.points.some((p) => p.id === 's4u-factory')) fail('factory points disappeared with the user-adjusted box');
+  else ok('film checkboxes hide user-adjusted points');
+  await page.click('#commUser');
   await page.evaluate(() => window.__ftt.clearCommunityPreview());
-  await page.select('#commSource', 'all');
   ui = await read();
   if (ui.hidden || !ui.points.some((p) => p.id === 'form-studio-1-factory')) fail('clearing the preview did not restore the seed dataset');
   else ok('preview data is not kept after the check');
@@ -377,16 +388,17 @@ export async function communityPageChecks(page, { fail, ok }) {
   const howUrl = new URL('how-it-works.html', page.url()).href;
   await howPage.goto(howUrl, { waitUntil: 'networkidle0', timeout: 30000 });
   const howText = await howPage.evaluate(() => ({
-    title: document.querySelector('h1') && document.querySelector('h1').textContent,
+    h1: !!document.querySelector('h1'),
     back: !!document.querySelector('a[href="index.html"]'),
-    colors: [...document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-mu, .v-air')].length,
-    formulas: document.querySelectorAll('.formula').length,
+    colors: document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-mu, .v-air').length,
+    katex: document.querySelectorAll('.katex').length,
+    raw: document.body.innerText.includes('\\frac'),
     body: document.body.innerText,
   }));
-  if (howText.title !== 'How it works' || !howText.back) fail('how it works page heading or back link: ' + JSON.stringify(howText));
-  else if (howText.colors < 12 || howText.formulas < 5) fail('how it works page is missing colored variables or formulas');
-  else if (!/consensus/.test(howText.body) || !/Data fit quality/.test(howText.body) || !/Tension quality/.test(howText.body)) fail('how it works page is missing the workflow');
-  else ok('how it works page explains the workflow with color-coded formulas');
+  if (howText.h1 || !howText.back) fail('how it works page still has a title or lost the back link: ' + JSON.stringify({ h1: howText.h1, back: howText.back }));
+  else if (howText.colors < 12 || howText.katex < 8 || howText.raw) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw }));
+  else if (!/When you tap a dry vat film/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the rewritten workflow');
+  else ok('how it works page renders LaTeX without a header, variable list, or footer');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
   await howPage.close();
 }

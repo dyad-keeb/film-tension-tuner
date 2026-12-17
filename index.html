@@ -142,16 +142,12 @@
     </div>
 
     <div id="paneCommunity" class="pane" hidden>
-      <div class="community-filters">
-        <label class="sel"><span>Film</span>
-          <select id="commSource">
-            <option value="all">Factory and user-adjusted</option>
-            <option value="factory">Factory-installed</option>
-            <option value="user-adjusted">User-adjusted</option>
-          </select>
-        </label>
+      <div class="comm-checks" id="commFilms">
+        <label class="comm-check"><input type="checkbox" id="commFactory" checked> Factory-installed</label>
+        <label class="comm-check"><input type="checkbox" id="commUser" checked> User-adjusted</label>
       </div>
-      <div id="commLegend" class="comm-legend" role="group" aria-label="Printer datasets"></div>
+      <div id="commLegend" class="comm-checks" role="group" aria-label="Printer datasets"></div>
+      <p class="comm-key">Filled marks are factory-installed. Open marks are user-adjusted.</p>
       <p id="commEmpty" class="comm-empty" hidden>No data for this printer yet!</p>
       <p id="commSummary" class="sub"></p>
     </div>

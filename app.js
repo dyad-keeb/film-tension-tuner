@@ -593,26 +593,29 @@ function setTab(t) {
 
 function communitySourceEntries() { return st.communityPreview || st.communityEntries || []; }
 function communityEscape(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function communityFilmSource() { return $('commSource') ? $('commSource').value : 'all'; }
-function communityListed() {
-  return community.selectEntries(communitySourceEntries(), { printer: 'all', source: communityFilmSource(), includeOutliers: true });
+function filmTypeOn(sourceType) {
+  if (sourceType === 'factory') return $('commFactory') ? $('commFactory').checked : true;
+  return $('commUser') ? $('commUser').checked : true;
+}
+function allDatasetRows() {
+  return community.selectEntries(communitySourceEntries(), { printer: 'all', source: 'all', includeOutliers: true });
 }
 function visibleCommunityEntries() {
-  return communityListed().filter((e) => !st.communityOff.has(e.printer_id));
+  return allDatasetRows().filter((e) => !st.communityOff.has(e.printer_id) && filmTypeOn(e.source_type));
 }
 function hexAlpha(hex, a) {
   const n = parseInt(String(hex || '#888888').slice(1), 16);
   return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
 }
 function compareSets() {
-  const ids = [...new Set(communityListed().map((e) => e.printer_id))].sort();
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
   return community.datasetGroups(visibleCommunityEntries()).map((g) => {
     const kind = g.vat_type === 'nontilting' ? 'nontilting' : 'tilting';
     const band = TARGET_BANDS[kind];
     const healthy = core.ANISO_WINDOWS[kind].healthy;
     const alpha = g.alpha > 0 ? g.alpha : band.alphaNominal;
     const kT = kind === 'tilting' ? Math.sqrt(alpha) : 1;
-    return { ...g, kind, alpha, color: community.printerColor(g.printer_id, ids), k: communityCurveK({ ...g, alpha }), tLo: band.lo * kT, tHi: band.hi * kT, bandLo: band.lo, bandHi: band.hi, aLo: healthy[0], aHi: healthy[1] };
+    return { ...g, kind, alpha, color: community.printerColor(g.printerId, ids), k: communityCurveK({ ...g, alpha }), tLo: band.lo * kT, tHi: band.hi * kT, bandLo: band.lo, bandHi: band.hi, aLo: healthy[0], aHi: healthy[1] };
   });
 }
 function zonePolygon(set) {
@@ -693,7 +696,7 @@ function communityCurveK(group) {
 function drawCommunityCurves(g, fx, fy, Tmax, fmaxv, x0, y0, x1, y1) {
   const samples = [];
   const visible = visibleCommunityEntries();
-  const ids = [...new Set(communityListed().map((e) => e.printer_id))].sort();
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
   window.__ftt.communityCurves = [];
   g.save();
   g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
@@ -720,7 +723,7 @@ function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
   if (st.tab !== 'community') return () => false;
   window.__ftt.communityPoints = window.__ftt.communityPoints || [];
   const selected = visibleCommunityEntries();
-  const ids = [...new Set(communityListed().map((e) => e.printer_id))].sort();
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
   for (const e of selected) {
     const x = plot === 'strength' ? e.T0_N_per_mm : e.T_long_N_per_mm;
     const y = plot === 'strength' ? e.modes_hz && e.modes_hz['1,1'] : e.T_short_N_per_mm;
@@ -745,30 +748,27 @@ function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
 }
 function syncPrinterToggles() {
   const host = $('commLegend'); if (!host) return;
-  const listed = communityListed();
+  const listed = allDatasetRows();
   const ids = [...new Set(listed.map((e) => e.printer_id))].sort();
   const names = new Map(listed.map((e) => [e.printer_id, e.printer_name || e.printer_id]));
-  const key = ids.join('|') + '|' + communityFilmSource();
+  const key = ids.join('|');
   if (key !== st.communityCatalogKey) {
     st.communityCatalogKey = key;
-    const chips = ids.map((id) => {
+    host.innerHTML = ids.map((id) => {
       const on = !st.communityOff.has(id);
       const color = community.printerColor(id, ids);
-      return '<button type="button" class="comm-chip' + (on ? ' on' : '') + '" data-id="' + communityEscape(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '"><i style="background:' + color + '"></i>' + communityEscape(names.get(id)) + '</button>';
-    });
-    host.innerHTML = chips.join('') + '<span class="comm-key">Filled marks are factory-installed. Open marks are user-adjusted.</span>';
-    host.querySelectorAll('.comm-chip').forEach((btn) => {
-      btn.onclick = () => {
-        const id = btn.getAttribute('data-id');
-        if (st.communityOff.has(id)) st.communityOff.delete(id); else st.communityOff.add(id);
+      return '<label class="comm-check"><input type="checkbox" data-id="' + communityEscape(id) + '"' + (on ? ' checked' : '') + '><i style="background:' + color + '"></i><span>' + communityEscape(names.get(id)) + '</span></label>';
+    }).join('');
+    host.querySelectorAll('input[data-id]').forEach((box) => {
+      box.onchange = () => {
+        const id = box.getAttribute('data-id');
+        if (box.checked) st.communityOff.delete(id); else st.communityOff.add(id);
         drawAll();
       };
     });
   }
-  host.querySelectorAll('.comm-chip').forEach((btn) => {
-    const on = !st.communityOff.has(btn.getAttribute('data-id'));
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  host.querySelectorAll('input[data-id]').forEach((box) => {
+    box.checked = !st.communityOff.has(box.getAttribute('data-id'));
   });
 }
 function renderCommunityChrome() {
@@ -891,7 +891,7 @@ async function init() {
   $('subSource').onchange = () => { $('subNote').dataset.lock = ''; refreshShare(); };
   $('subGh').onclick = submitShare;
   $('subCopy').onclick = copyShare;
-  $('commSource').onchange = () => drawAll();
+  for (const id of ['commFactory', 'commUser']) $(id).onchange = () => drawAll();
   $('filmSel').onchange = () => { st.film = FILMS.find((p) => p.id === $('filmSel').value); applyPreset(); };
   $('dimsBtn').onclick = () => { const d = $('dims'); d.hidden = !d.hidden; $('dimsBtn').setAttribute('aria-expanded', String(!d.hidden)); };
   $('inKind').addEventListener('change', (ev) => {
