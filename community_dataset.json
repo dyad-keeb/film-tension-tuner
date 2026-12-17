@@ -1,0 +1,41 @@
+{
+  "schema": "film-tension-community/1",
+  "editing": "Edit this file on GitHub or locally. Audio is never stored. status approved is shown on the plots and included in statistics. status outlier stays visible but is left out of medians. status excluded hides the entry. source_type is factory for a factory-installed film and user-adjusted for a film the user installed or adjusted. Delete a row, or set status to excluded, to drop it. Do not add estimated, copied, or third-party bench measurements.",
+  "entries": [
+    {
+      "schema": "film-tension-community/1",
+      "id": "form-studio-1-factory",
+      "printer_id": "form-studio-1",
+      "printer_name": "Formlabs Form Studio 1",
+      "vat_type": "nontilting",
+      "source_type": "factory",
+      "film_material": "PFA",
+      "film_thickness_mm": 0.127,
+      "L_long_mm": 202,
+      "L_short_mm": 130,
+      "wall_mm": 25,
+      "setup": "vat_air",
+      "rho_kg_m3": 2150,
+      "T0_N_per_mm": 0.189,
+      "T_long_N_per_mm": 0.117,
+      "T_short_N_per_mm": 0.306,
+      "alpha": 0.38,
+      "modes_hz": {
+        "1,1": 115.4,
+        "3,1": 185.7,
+        "5,1": 271.0
+      },
+      "data_fit_quality": {
+        "label": "Good",
+        "modal_residual": 0.01,
+        "snr_db": null,
+        "tap_repeatability": null,
+        "mode_confidence": 0.65,
+        "n_taps": 2
+      },
+      "submitted_at": "2026-12-17",
+      "status": "approved",
+      "notes": "Factory anchor from the Formlabs Form Studio 1 teardown recorded with StuffMadeHere. Open-air taps, non-tilting vat, 25 mm walls. Modes (1,1) 115.4 Hz, (3,1) 185.7 Hz, and (5,1) 271.0 Hz. Two taps, so tap repeatability is not fully established. T0 0.189 N/mm is the value this app uses for that wall height. Modal residual is the largest gap between those frequencies and the membrane model at the stored tension."
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // app.js — thin UI shell. All physics lives in physics_core.js (plain data in, plain data out).
 import * as core from './physics_core.js';
+import * as community from './community.js';
 import { PRINTERS, FILMS, TARGET_BANDS } from './presets.js';
 import { MicRecorder, decodeAudio, primeDecodeContext, ToneSynth } from './audio_engine.js';
 
@@ -10,7 +11,8 @@ const LINE_COLORS = ['#0071e3', '#1d1d1f', '#86868b', '#5e5ce6'];
 const ZONES = ['Center', 'Near long edge', 'Near short edge'];
 const DEFAULT_PRINTER_ID = { tilting: 's4u', nontilting: 's4' };
 const st = { printer: PRINTERS[0], film: FILMS[0], p: {}, tab: 'measure', result: null, targetT0: 1.0,
-  style: 'tap', modeOn: { '1,1': true, '3,1': true, '5,1': true }, predicted: [], cal: null, edited: false, recording: false, advice: null };
+  style: 'tap', modeOn: { '1,1': true, '3,1': true, '5,1': true }, predicted: [], cal: null, edited: false, recording: false, advice: null,
+  communityEntries: [], communityPreview: null, shareTouched: false, communityOff: new Set(), communityCatalogKey: '', curveK: new Map() };
 const synth = new ToneSynth();
 let rec = null, meterHist = [];
 window.__ftt = { specLabels: [], alphaLabel: null, chartText: [], plots: {} };   // label boxes for automated visual checks
@@ -30,7 +32,7 @@ function applyPreset() {
   st.edited = false; readInputs();
   st.targetT0 = nominalT0();
   if (P.id === 'custom') { $('dims').hidden = false; $('dimsBtn').setAttribute('aria-expanded', 'true'); }
-  refreshMeta(); recompute();
+  refreshMeta(); recompute(); syncSharePrinter();
 }
 function selectPrinter(id) {
   const p = PRINTERS.find((x) => x.id === id);
@@ -48,8 +50,12 @@ function refreshMeta() {
   const kind = st.p.kind; const b = $('kindBadge');
   b.className = 'badge ' + kind; b.textContent = kind === 'nontilting' ? 'Non-tilting vat' : 'Tilting vat';
   const approx = st.printer.status === 'approx' || st.film.status === 'approx';
-  $('approxPill').hidden = !approx; $('approxPill').title = 'Approximate preset: measure your own vat and edit Dimension overrides';
-  const tagP = st.printer.status === 'validated' ? '' : st.printer.status === 'approx' ? '<b>approximate, measure and edit</b>. ' : 'custom. ';
+  $('approxPill').hidden = !approx;
+  const approxBits = [];
+  if (st.printer.status === 'approx') approxBits.push('Preset vat size is estimated from the published build volume');
+  if (st.film.status === 'approx') approxBits.push('Film preset is approximate');
+  $('approxPill').title = (approxBits.join('. ') || 'Approximate preset') + '. Measure and edit Dimension overrides';
+  const tagP = st.printer.status === 'validated' ? '' : st.printer.status === 'approx' ? '<b>estimated from the published build volume, measure and edit</b>. ' : 'custom. ';
   const tagF = st.film.status === 'validated' ? '' : st.film.status === 'approx' ? '<b>approximate</b>. ' : 'custom. ';
   $('provenance').innerHTML = 'Printer: ' + tagP + st.printer.source + '<br>Film: ' + tagF + st.film.source + (st.edited ? '<br><b>Edited by you.</b>' : '') +
     '<br>Span = free film window, straight edge to straight edge (corner rounding changes T<sub>0</sub> by &lt;0.1%).';
@@ -89,6 +95,7 @@ function setBanner(state, text) {
 const IDLE_TEXT = '3x taps in center, 3x taps near long edge, 3x taps near short edge.';
 function updateBanner() {
   if (st.tab === 'match') { setBanner('match', 'Play the target chime, tap your dry film, and compare by ear.'); return; }
+  if (st.tab === 'community') { setBanner('idle', 'Each color is one printer. Turn datasets on or off to compare them.'); return; }
   if (st.recording) { setBanner('rec', $('guideStep').textContent + '. Wait at least 1s between taps.'); return; }
   const r = st.result;
   if (!r) { setBanner('idle', IDLE_TEXT); return; }
@@ -198,6 +205,7 @@ function drawSpectrum() {
 }
 
 function drawCal() {
+  if (st.tab === 'community') { drawCompareStrength(); return; }
   const { g, w, h } = prep($('calCv')); window.__ftt.calLabel = null; if (!st.cal) return;
   const pts = st.cal.points, fmaxv = pts[pts.length - 1].f_v2 * 1.07 * 1.05;
   const m = st.tab === 'measure' ? measured() : null;
@@ -264,6 +272,7 @@ function drawHealthyZone(g, fx, fy, xmax, ymax) {
   g.restore();
 }
 function drawCross() {
+  if (st.tab === 'community') { drawCompareBalance(); return; }
   const { g, w, h } = prep($('crossCv')); const X = st.cross; if (!X || !X.lines.length) return;
   const { Tl: Tx, Ts: Ty } = lsTensions(X.point.Tx, X.point.Ty);
   const x0 = 44, x1 = w - 14, y0 = 62, y1 = h - 32;
@@ -380,6 +389,11 @@ function drawBalanceTargetLabel(g, fx, fy, boxes, segs, ray, P) {
       for (const u of [-1, -0.5, 0, 0.5, 1]) for (const v of [-1, 0, 1]) pts.push([x + u * hw * ux[0] + v * hh * uy[0], y + u * hw * ux[1] + v * hh * uy[1]]);
       const inCount = pts.filter(([px, py]) => inside(px, py)).length;
       if (pad === 0 ? inCount < pts.length : inCount > 0) continue;   // inside: fully in zone; outside: fully out of zone
+      if (pad > 0) {
+        let edge = Infinity;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) for (const [px, py] of pts) edge = Math.min(edge, dSeg(px, py, poly[j], poly[i]));
+        if (edge < 4) continue;
+      }
       if (boxes.some((q) => q && b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
       let d = Infinity; for (const [A, B] of segsPx) for (const [px, py] of pts) d = Math.min(d, dSeg(px, py, A, B));
       if (d < 3.5) continue;
@@ -399,7 +413,21 @@ function drawBalanceTargetLabel(g, fx, fy, boxes, segs, ray, P) {
   window.__ftt.targetLabels.balance = { txt, box: best.b, poly, where, angle: best.a };
 }
 
-function drawAll() { updateReadoutTargets(); window.__ftt.chartText = []; window.__ftt.plots = {}; window.__ftt.targetLabels = {}; window.__ftt.drawn = { measureIdle: measureIdle() }; drawSpectrum(); drawCross(); drawCal(); }
+function drawAll() {
+  updateReadoutTargets();
+  window.__ftt.chartText = [];
+  window.__ftt.plots = {};
+  window.__ftt.targetLabels = {};
+  window.__ftt.communityPoints = [];
+  window.__ftt.communityCurves = [];
+  window.__ftt.drawn = { measureIdle: measureIdle() };
+  window.__ftt.plotMode = st.tab === 'community' ? 'compare' : 'tune';
+  window.__ftt.tuneBlue = st.tab !== 'community';
+  document.body.dataset.tab = st.tab;
+  syncPrinterToggles();
+  drawSpectrum(); drawCross(); drawCal();
+  renderCommunityChrome();
+}
 
 // ------------------------------------------------------------ guided tap diagram
 let onsetCount = 0;
@@ -452,14 +480,7 @@ function runAnalysis(pcm, sampleRate, label) {
     recompute();
   }, 30);
 }
-function fitQualityLabel(r) {
-  if (!r || r.error || (r.audio && !r.audio.ok) || r.quality === 'BAD') return 'Poor';
-  const res = Math.max(0, ...(r.best?.matched || []).map((m) => Math.abs(m.err ?? 0)));
-  const nTaps = r.detection?.nTaps ?? 0;
-  if (r.quality === 'GOOD' && nTaps >= 3 && res <= 0.02) return 'Excellent';
-  if (res <= 0.02) return 'Good';
-  return 'Poor';
-}
+function toneColor(tone) { return tone === 'good' ? C.green : tone === 'bad' ? C.red : tone === 'warn' ? C.amber : C.ink; }
 function targetF11Range() {
   const aniso = core.targetTensions(st.p.kind, 1, st.p.Lx_mm, st.p.Ly_mm).anisoXY;
   return [st.p.lo, st.p.hi].map((T) => core.predictModes(physParams({ T0_N_per_mm: T, aniso }))[0].f);
@@ -473,9 +494,11 @@ function updateReadoutTargets() {
   $('rF11T').textContent = '(' + fr[0].toFixed(1) + '-' + fr[1].toFixed(1) + ' Hz)';
 }
 function clearReadout() {
-  ['rT0', 'rAn', 'rF11', 'rQ'].forEach((id) => { $(id).textContent = '-'; });
+  ['rT0', 'rAn', 'rF11', 'rQ', 'rTQ'].forEach((id) => { $(id).textContent = '-'; });
   $('rQ').style.color = '';
+  $('rTQ').style.color = '';
   updateReadoutTargets();
+  refreshShare();
 }
 function renderResults(r, label, ms) {
   st.resultLabel = label; st.resultMs = ms;
@@ -495,16 +518,20 @@ function renderResults(r, label, ms) {
   $('rT0').textContent = A.value.toFixed(3) + ' N/mm';
   $('rAn').textContent = A.alpha.toFixed(2);
   $('rF11').textContent = r.f11_hz.toFixed(1) + ' Hz';
-  const q = fitQualityLabel(r);
-  $('rQ').textContent = q;
-  $('rQ').style.color = q === 'Poor' ? C.red : q === 'Excellent' ? C.green : C.ink;
+  const fit = core.dataFitQuality(r);
+  $('rQ').textContent = fit.label;
+  $('rQ').style.color = fit.label === 'Poor' ? C.red : fit.label === 'Excellent' ? C.green : C.ink;
+  const tq = core.tensionQuality(A);
+  $('rTQ').textContent = tq.label;
+  $('rTQ').style.color = toneColor(tq.tone);
   $('rModes').innerHTML = r.residuals.map((m) => '<tr><td style="color:' + (m.isBreathing ? C.blue : C.muted) + '">(' + m.mode.join(',') + ')</td><td>' + m.peak.toFixed(1) + '</td><td>' + (m.predicted ? m.predicted.toFixed(1) : '-') + '</td><td>' + (m.predicted ? (100 * (m.peak / m.predicted - 1)).toFixed(2) + '%' : '-') + '</td><td>' + (20 * Math.log10(m.amp)).toFixed(0) + ' dB</td></tr>').join('');
   const fl = [...(r.quality === 'GOOD' ? ['<li class="ok">Mode lock good: ' + r.best.matched.length + ' peaks explained by one membrane.</li>'] : []),
     ...r.flags.map((f) => '<li class="' + (/POOR|NO PEAK|weak|bench/i.test(f) ? 'bad' : '') + '">' + f + '</li>')];
   if (A.alphaState === 'flag') fl.push('<li class="warn">alpha = ' + A.alpha.toFixed(2) + ': ' + A.alphaMsg + '.</li>');
-  if (st.printer.status === 'approx' && !st.edited) fl.push('<li>Preset dimensions are approximate. Measure your free film window for a trustworthy number.</li>');
+  if (st.printer.status === 'approx' && !st.edited) fl.push('<li>Preset vat size is estimated from the published build volume. Measure the free film window for a trustworthy number.</li>');
   $('rFlags').innerHTML = fl.join('');
   $('details').hidden = false;
+  refreshShare();
 }
 async function onFile(ev) {
   const input = ev.target;
@@ -561,17 +588,319 @@ function togglePlay() {
   syncPlay();
 }
 function setTab(t) {
-  st.tab = t; $('tabMeasure').classList.toggle('active', t === 'measure'); $('tabMatch').classList.toggle('active', t === 'match');
-  $('tabMeasure').setAttribute('aria-selected', t === 'measure'); $('tabMatch').setAttribute('aria-selected', t === 'match');
-  $('paneMeasure').hidden = t !== 'measure'; $('paneMatch').hidden = t !== 'match';
-  if (t === 'measure') { synth.stop(); syncPlay(); }
+  st.tab = t;
+  for (const [id, name] of [['tabMeasure', 'measure'], ['tabMatch', 'match'], ['tabCommunity', 'community']]) {
+    $(id).classList.toggle('active', t === name);
+    $(id).setAttribute('aria-selected', String(t === name));
+  }
+  $('paneMeasure').hidden = t !== 'measure';
+  $('paneMatch').hidden = t !== 'match';
+  $('paneCommunity').hidden = t !== 'community';
+  if (t !== 'match') { synth.stop(); syncPlay(); }
   recompute();
+}
+
+function communitySourceEntries() { return st.communityPreview || st.communityEntries || []; }
+function communityEscape(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function filmTypeOn(sourceType) {
+  if (sourceType === 'factory') return $('commFactory') ? $('commFactory').checked : true;
+  return $('commUser') ? $('commUser').checked : true;
+}
+function allDatasetRows() {
+  return community.selectEntries(communitySourceEntries(), { printer: 'all', source: 'all', includeOutliers: true });
+}
+function visibleCommunityEntries() {
+  return allDatasetRows().filter((e) => !st.communityOff.has(e.printer_id) && filmTypeOn(e.source_type));
+}
+function hexAlpha(hex, a) {
+  const n = parseInt(String(hex || '#888888').slice(1), 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+function compareSets() {
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
+  return community.datasetGroups(visibleCommunityEntries()).map((g) => {
+    const kind = g.vat_type === 'nontilting' ? 'nontilting' : 'tilting';
+    const band = TARGET_BANDS[kind];
+    const healthy = core.ANISO_WINDOWS[kind].healthy;
+    const alpha = g.alpha > 0 ? g.alpha : band.alphaNominal;
+    const kT = kind === 'tilting' ? Math.sqrt(alpha) : 1;
+    return { ...g, kind, alpha, color: community.printerColor(g.printerId, ids), k: communityCurveK({ ...g, alpha }), tLo: band.lo * kT, tHi: band.hi * kT, bandLo: band.lo, bandHi: band.hi, aLo: healthy[0], aHi: healthy[1] };
+  });
+}
+function zonePolygon(set) {
+  const { kind, aLo, aHi, bandLo, bandHi } = set;
+  if (kind === 'tilting') return [[aLo * bandLo, bandLo], [aHi * bandLo, bandLo], [aHi * bandHi, bandHi], [aLo * bandHi, bandHi]];
+  const pts = [], N = 24;
+  for (let i = 0; i <= N; i++) { const a = aLo * (aHi / aLo) ** (i / N); pts.push([bandLo * Math.sqrt(a), bandLo / Math.sqrt(a)]); }
+  for (let i = N; i >= 0; i--) { const a = aLo * (aHi / aLo) ** (i / N); pts.push([bandHi * Math.sqrt(a), bandHi / Math.sqrt(a)]); }
+  return pts;
+}
+function drawCompareBalance() {
+  const { g, w, h } = prep($('crossCv'));
+  const sets = compareSets();
+  const entries = visibleCommunityEntries();
+  let xmax = 0.35, ymax = 0.45;
+  for (const set of sets) for (const [x, y] of zonePolygon(set)) { xmax = Math.max(xmax, x); ymax = Math.max(ymax, y); }
+  for (const e of entries) { xmax = Math.max(xmax, e.T_long_N_per_mm || 0); ymax = Math.max(ymax, e.T_short_N_per_mm || 0); }
+  xmax *= 1.18; ymax *= 1.18;
+  const x0 = 44, x1 = w - 14, y0 = 28, y1 = h - 32;
+  const fx = (v) => x0 + (x1 - x0) * v / xmax, fy = (v) => y1 - (y1 - y0) * v / ymax;
+  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax };
+  axes(g, x0, y0, x1, y1, niceTicks(0, xmax, 5), niceTicks(0, ymax, 5), fx, fy, 'T_long (N/mm)', 'T_short (N/mm)');
+  g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+  g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+  for (const set of sets) {
+    const poly = zonePolygon(set);
+    g.beginPath(); poly.forEach(([x, y], i) => { i ? g.lineTo(fx(x), fy(y)) : g.moveTo(fx(x), fy(y)); }); g.closePath();
+    g.fillStyle = hexAlpha(set.color, 0.16); g.fill();
+    g.strokeStyle = hexAlpha(set.color, 0.55); g.lineWidth = 1.2; g.stroke();
+  }
+  g.restore();
+  drawCommunityPlot(g, 'balance', fx, fy, xmax, ymax, null);
+  if ($('crossFoot')) $('crossFoot').textContent = sets.length ? 'Each color is that printer\'s target zone.' : ' ';
+}
+function drawCompareStrength() {
+  const { g, w, h } = prep($('calCv')); window.__ftt.calLabel = null;
+  const sets = compareSets();
+  const entries = visibleCommunityEntries();
+  let Tmax = 0.35, fmax = 60;
+  for (const set of sets) {
+    Tmax = Math.max(Tmax, set.tHi * 1.55);
+    if (set.k > 0) fmax = Math.max(fmax, set.k * Math.sqrt(set.tHi * 1.55) * 1.08);
+  }
+  for (const e of entries) {
+    if (e.T0_N_per_mm > 0) Tmax = Math.max(Tmax, e.T0_N_per_mm * 1.25);
+    const hz = e.modes_hz && e.modes_hz['1,1'];
+    if (hz > 0) fmax = Math.max(fmax, hz * 1.18);
+  }
+  const x0 = 44, x1 = w - 14, y0 = 28, y1 = h - 32;
+  const fx = (v) => x0 + (x1 - x0) * v / Tmax, fy = (v) => y1 - (y1 - y0) * v / fmax;
+  window.__ftt.plots.strength = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: Tmax, yMax: fmax };
+  axes(g, x0, y0, x1, y1, niceTicks(0, Tmax, 5), niceTicks(0, fmax, 5), fx, fy, 'T_0 (N/mm)', 'f(1,1) (Hz)');
+  g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+  for (const set of sets) {
+    const xA = fx(Math.max(0, Math.min(set.tLo, Tmax))), xB = fx(Math.max(0, Math.min(set.tHi, Tmax)));
+    g.fillStyle = hexAlpha(set.color, 0.14); g.fillRect(Math.min(xA, xB), y0, Math.abs(xB - xA), y1 - y0);
+  }
+  drawCommunityCurves(g, fx, fy, Tmax, fmax, x0, y0, x1, y1);
+  drawCommunityPlot(g, 'strength', fx, fy, Tmax, fmax, null);
+  window.__ftt.tuneBlue = false;
+  window.__ftt.compareZones = sets.map((s) => ({ printerId: s.printerId, color: s.color }));
+}
+function communityCurveK(group) {
+  if (!(group.L_long_mm > 0 && group.L_short_mm > 0 && group.film_thickness_mm > 0 && group.alpha > 0)) return null;
+  const key = [group.L_long_mm, group.L_short_mm, group.wall_mm, group.film_thickness_mm, group.rho_kg_m3 || 2150, group.setup || 'vat_air', group.alpha.toFixed(4)].join('|');
+  if (st.curveK.has(key)) return st.curveK.get(key);
+  let k = null;
+  try {
+    const cal = core.calibrationCurve({
+      Lx_mm: group.L_long_mm, Ly_mm: group.L_short_mm, wall_mm: group.wall_mm, thickness_mm: group.film_thickness_mm,
+      rho_film: group.rho_kg_m3 || 2150, setup: group.setup || 'vat_air', aniso: group.alpha, Tmax: 1, n: 2,
+    });
+    k = cal.k_hz_at_1N_per_mm.v2;
+  } catch (e) { k = null; }
+  st.curveK.set(key, k);
+  return k;
+}
+function drawCommunityCurves(g, fx, fy, Tmax, fmaxv, x0, y0, x1, y1) {
+  const samples = [];
+  const visible = visibleCommunityEntries();
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
+  window.__ftt.communityCurves = [];
+  g.save();
+  g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+  for (const group of community.datasetGroups(visible)) {
+    const k = communityCurveK(group);
+    if (!(k > 0)) continue;
+    const color = community.printerColor(group.printerId, ids);
+    g.beginPath(); g.strokeStyle = color; g.globalAlpha = 0.85; g.lineWidth = 1.5;
+    const n = 40;
+    for (let i = 0; i <= n; i++) {
+      const T = Tmax * i / n, hz = k * Math.sqrt(T);
+      const x = fx(T), y = fy(hz);
+      samples.push([x, y]);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+    window.__ftt.communityCurves.push({ printerId: group.printerId, printerName: group.printerName, color, k, alpha: group.alpha, L_long_mm: group.L_long_mm, L_short_mm: group.L_short_mm });
+  }
+  g.restore();
+  return samples;
+}
+function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
+  const pts = [];
+  if (st.tab !== 'community') return () => false;
+  window.__ftt.communityPoints = window.__ftt.communityPoints || [];
+  const selected = visibleCommunityEntries();
+  const ids = [...new Set(allDatasetRows().map((e) => e.printer_id))].sort();
+  for (const e of selected) {
+    const x = plot === 'strength' ? e.T0_N_per_mm : e.T_long_N_per_mm;
+    const y = plot === 'strength' ? e.modes_hz && e.modes_hz['1,1'] : e.T_short_N_per_mm;
+    if (!(x >= 0 && y >= 0 && x <= xmax * 1.001 && y <= ymax * 1.001)) continue;
+    const px = fx(x), py = fy(y), color = community.printerColor(e.printer_id, ids);
+    const filled = e.source_type === 'factory', outlier = e.status === 'outlier';
+    const rec = { plot, id: e.id, printerId: e.printer_id, printerName: e.printer_name, source: e.source_type, status: e.status, filled, outlier, color, x: px, y: py };
+    pts.push(rec);
+    window.__ftt.communityPoints.push(rec);
+    const radius = outlier ? 3.2 : 5;
+    g.save();
+    g.globalAlpha = outlier ? 0.38 : 1;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(px, py, radius, 0, Math.PI * 2);
+    if (filled) { g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.stroke(); }
+    else { g.fillStyle = '#fff'; g.fill(); g.strokeStyle = color; g.stroke(); }
+    g.restore();
+    if (boxes) boxes.push([px - radius - 3, py - radius - 3, px + radius + 3, py + radius + 3]);
+  }
+  return (b) => pts.some((p) => p.x >= b[0] - 3 && p.x <= b[2] + 3 && p.y >= b[1] - 3 && p.y <= b[3] + 3);
+}
+function syncPrinterToggles() {
+  const host = $('commLegend'); if (!host) return;
+  const listed = allDatasetRows();
+  const ids = [...new Set(listed.map((e) => e.printer_id))].sort();
+  const names = new Map(listed.map((e) => [e.printer_id, e.printer_name || e.printer_id]));
+  const key = ids.join('|');
+  if (key !== st.communityCatalogKey) {
+    st.communityCatalogKey = key;
+    host.innerHTML = ids.map((id) => {
+      const on = !st.communityOff.has(id);
+      const color = community.printerColor(id, ids);
+      return '<label class="comm-check"><input type="checkbox" data-id="' + communityEscape(id) + '"' + (on ? ' checked' : '') + '><i style="background:' + color + '"></i><span>' + communityEscape(names.get(id)) + '</span></label>';
+    }).join('');
+    host.querySelectorAll('input[data-id]').forEach((box) => {
+      box.onchange = () => {
+        const id = box.getAttribute('data-id');
+        if (box.checked) st.communityOff.delete(id); else st.communityOff.add(id);
+        drawAll();
+      };
+    });
+  }
+  host.querySelectorAll('input[data-id]').forEach((box) => {
+    box.checked = !st.communityOff.has(box.getAttribute('data-id'));
+  });
+}
+function renderCommunityChrome() {
+  const all = communitySourceEntries();
+  const approvedHere = community.approvedForPrinter(all, st.printer.id);
+  const empty = $('commEmpty');
+  if (empty) {
+    empty.hidden = approvedHere.length > 0;
+    empty.textContent = 'No data for this printer yet!';
+  }
+  window.__ftt.communityMessage = empty && !empty.hidden ? empty.textContent : '';
+  const drawn = [];
+  for (const p of window.__ftt.communityPoints || []) if (!drawn.some((q) => q.id === p.id)) drawn.push(p);
+  const summary = $('commSummary');
+  if (!summary) return;
+  if (st.tab !== 'community' || !drawn.length) { summary.textContent = ''; return; }
+  const shownIds = [...new Set(drawn.map((p) => p.printerId))];
+  let text = '';
+  if (!approvedHere.length) text = drawn.length === 1 ? 'Showing 1 measurement from another printer.' : 'Showing ' + drawn.length + ' measurements from other printers.';
+  else if (shownIds.length === 1) {
+    const cohort = community.approvedCohort(all, shownIds[0]);
+    if (cohort.length >= community.OUTLIER_MIN_N) {
+      const loc = community.robustLocation(cohort.map((e) => e.T0_N_per_mm));
+      text = 'Median T0 ' + loc.median.toFixed(3) + ' N/mm from ' + cohort.length + ' approved measurements.';
+    } else text = drawn.filter((p) => p.status === 'approved').length === 1 ? '1 approved measurement on the plots.' : drawn.filter((p) => p.status === 'approved').length + ' approved measurements on the plots.';
+  } else text = drawn.filter((p) => p.status === 'approved').length + ' approved measurements on the plots.';
+  if (drawn.some((p) => p.outlier)) text += ' Faint marks are outliers and are not in the median.';
+  summary.textContent = text;
+}
+function shareSelection() {
+  const id = $('subPrinter').value;
+  if (id === 'custom') {
+    const printerName = $('subPrinterName').value.trim();
+    const printerId = community.slug(printerName);
+    return { printerId, printerName, custom: true };
+  }
+  const preset = PRINTERS.find((p) => p.id === id);
+  return { printerId: id, printerName: preset ? preset.name : id, custom: false };
+}
+function currentShareDraft() {
+  const r = measured();
+  if (!r) return { ok: false, blockers: ['Measure a film before submitting.'], entry: null, outlier: null };
+  const source = $('subSource').value;
+  if (source !== 'factory' && source !== 'user-adjusted') return { ok: false, blockers: ['Choose factory-installed or user-adjusted.'], entry: null, outlier: null };
+  const picked = shareSelection();
+  if (!picked.printerId || !picked.printerName) return { ok: false, blockers: ['Enter the printer name.'], entry: null, outlier: null };
+  const fit = core.dataFitQuality(r);
+  const A = assessment(r);
+  const entry = community.buildEntry({
+    result: r, fit, assessment: A, printerId: picked.printerId, printerName: picked.printerName, sourceType: source,
+    filmMaterial: st.film.name, thicknessMm: st.p.thickness_mm, wallMm: st.p.wall_mm, rho: st.p.rho_film, setup: st.p.setup,
+    Lx: st.p.Lx_mm, Ly: st.p.Ly_mm,
+  });
+  return community.validateSubmission(entry, communitySourceEntries());
+}
+function refreshShare() {
+  const why = $('subWhy'), note = $('subNote'), gh = $('subGh'), copy = $('subCopy');
+  if (!why || !gh || !copy) return;
+  const draft = currentShareDraft();
+  window.__ftt.submission = draft;
+  const blocked = !draft.ok;
+  const idle = !measured();
+  why.hidden = !blocked || idle;
+  why.textContent = blocked && !idle ? 'This measurement cannot be submitted. ' + draft.blockers.join(' ') : '';
+  gh.disabled = blocked;
+  copy.disabled = !draft.entry;
+  if (!(note.dataset.lock === '1')) {
+    note.textContent = draft.ok && draft.outlier && draft.outlier.outlier ? draft.outlier.reason + ' You can still submit it. It will be flagged as an outlier.' : '';
+  }
+}
+function syncSharePrinter() {
+  if (st.shareTouched || !$('subPrinter')) return;
+  $('subPrinter').value = st.printer.id;
+  $('subNameWrap').hidden = st.printer.id !== 'custom';
+}
+function githubIssueUrl(entry) {
+  const params = new URLSearchParams({
+    template: 'community-tension.md',
+    title: 'Community tension: ' + entry.printer_name,
+    body: community.submissionBody(entry),
+  });
+  return 'https://github.com/dyad-keeb/film-tension-tuner/issues/new?' + params.toString();
+}
+async function copyShare() {
+  const draft = currentShareDraft();
+  if (!draft.entry) return;
+  const text = JSON.stringify(draft.entry, null, 2);
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { copied = document.execCommand('copy'); } catch (err) { copied = false; }
+    ta.remove();
+  }
+  const extra = draft.ok && draft.outlier && draft.outlier.outlier ? ' ' + draft.outlier.reason : '';
+  $('subNote').dataset.lock = '1';
+  $('subNote').textContent = (copied ? 'Copied the extracted numbers.' : 'Could not copy. Use Submit on GitHub, or select the numbers from the issue text.') + extra;
+}
+function submitShare() {
+  const draft = currentShareDraft();
+  if (!draft.ok || !draft.entry) return;
+  const opened = window.open(githubIssueUrl(draft.entry), '_blank', 'noopener');
+  if (!opened) {
+    $('subNote').dataset.lock = '1';
+    $('subNote').textContent = 'The GitHub page did not open. Use Copy data and paste it into a new community tension issue.';
+  }
 }
 
 async function init() {
   const table = await (await fetch('air_table.json')).json(); core.setAirTable(table);
-  fillSelect($('printerSel'), PRINTERS); fillSelect($('filmSel'), FILMS);
+  try {
+    const doc = await (await fetch('community_dataset.json')).json();
+    st.communityEntries = Array.isArray(doc.entries) ? doc.entries : [];
+  } catch (e) { st.communityEntries = []; }
+  fillSelect($('printerSel'), PRINTERS); fillSelect($('filmSel'), FILMS); fillSelect($('subPrinter'), PRINTERS);
   $('printerSel').onchange = () => selectPrinter($('printerSel').value);
+  $('subPrinter').onchange = () => { st.shareTouched = true; $('subNameWrap').hidden = $('subPrinter').value !== 'custom'; refreshShare(); };
+  $('subPrinterName').oninput = () => { st.shareTouched = true; refreshShare(); };
+  $('subSource').onchange = () => { $('subNote').dataset.lock = ''; refreshShare(); };
+  $('subGh').onclick = submitShare;
+  $('subCopy').onclick = copyShare;
+  for (const id of ['commFactory', 'commUser']) $(id).onchange = () => drawAll();
   $('filmSel').onchange = () => { st.film = FILMS.find((p) => p.id === $('filmSel').value); applyPreset(); };
   $('dimsBtn').onclick = () => { const d = $('dims'); d.hidden = !d.hidden; $('dimsBtn').setAttribute('aria-expanded', String(!d.hidden)); };
   $('inKind').addEventListener('change', (ev) => {
@@ -585,7 +914,7 @@ async function init() {
     $('inLo').value = bd.lo; $('inHi').value = bd.hi;
   });
   for (const id of ['inLx', 'inLy', 'inWall', 'inT', 'inRho', 'inKind', 'inLo', 'inHi', 'inSetup', 'inAniso']) $(id).addEventListener('change', () => { st.edited = true; readInputs(); refreshMeta(); if (st.result) renderResults(st.result, st.resultLabel, st.resultMs); recompute(); guideUpdate(st.recording); });
-  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match');
+  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match'); $('tabCommunity').onclick = () => setTab('community');
   $('fileIn').onchange = onFile; $('recBtn').onclick = toggleRec;
   $('playBtn').onclick = togglePlay;
   $('styleTap').onclick = () => { st.style = 'tap'; $('styleTap').classList.add('active'); $('styleDrone').classList.remove('active'); synth.set({ style: 'tap' }); };
@@ -593,7 +922,9 @@ async function init() {
   for (const [id, k] of [['m11', '1,1'], ['m31', '3,1'], ['m51', '5,1']]) $(id).onchange = (e) => { st.modeOn[k] = e.target.checked; synth.set({ partials: tonePartials() }); drawSpectrum(); };
   $('vol').oninput = (e) => synth.set({ volume: +e.target.value });
   window.addEventListener('resize', () => drawAll());
-  applyPreset(); protoReset();
+  window.__ftt.previewCommunity = (entries) => { st.communityPreview = entries; st.communityCatalogKey = ''; drawAll(); };
+  window.__ftt.clearCommunityPreview = () => { st.communityPreview = null; st.communityCatalogKey = ''; drawAll(); };
+  applyPreset(); syncSharePrinter(); refreshShare(); protoReset();
   drawIdleMeter();
   const q = new URLSearchParams(location.search);
   if (q.get('tab') === 'match') setTab('match');

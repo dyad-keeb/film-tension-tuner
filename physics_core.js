@@ -297,7 +297,7 @@ export function verdict(T0, band90, target) {
  *  kind 'tilting': primary band is on T_short; 'nontilting': primary band is on mean T0.
  *  band: [lo, hi] N/mm (defaults 0.7-1.3 tilting, 0.15-0.35 non-tilting). band90: 90% band of T0 (optional). */
 /** Target alpha = T_long/T_short used for Match tone and pre-measurement previews. */
-export const TARGET_ALPHA = { tilting: 1.0, nontilting: 0.38 };
+export const TARGET_ALPHA = { tilting: 0.80, nontilting: 0.38 };
 /** Nominal target tension per vat kind: T_short for tilting, mean T0 for non-tilting. */
 export const NOMINAL_TENSION = { tilting: 1.00, nontilting: 0.22 };
 export function targetAlpha(kind) { return kind === 'nontilting' ? TARGET_ALPHA.nontilting : TARGET_ALPHA.tilting; }
@@ -309,8 +309,8 @@ export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
 }
 
 export const ANISO_WINDOWS = {
-  tilting: { healthy: [0.85, 1.05], flagLo: 0.75, flagHi: 1.15,
-    lowMsg: 'long axis too slack - crease risk on off-center loads', highMsg: 'short peel axis looser than long axis' },
+  tilting: { healthy: [0.60, 1.05], flagLo: 0.50, flagHi: 1.15,
+    lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis tighter than the short span' },
   nontilting: { healthy: [0.25, 0.55], flagLo: 0.25, flagHi: 0.70,
     lowMsg: 'long axis too slack - sag/wrinkle risk', highMsg: 'long axis as tight as or tighter than short axis - loses progressive peel benefit' },
 };
@@ -331,6 +331,77 @@ export function vatAssessment({ kind = 'tilting', Lx_mm, Ly_mm, T0, Tx, Ty, band
   return { kind: k, T_long, T_short, alpha, primary, value, band: [lo, hi], verdict: v.verdict, borderline: v.borderline,
     alphaState, alphaMsg, healthy: W.healthy, flagLo: W.flagLo, flagHi: W.flagHi,
     label: (k === 'tilting' ? 'Tilting vat, T_short ' : 'Non-tilting vat, T0 ') + lo + '-' + hi + ' N/mm' };
+}
+
+/** How confidently the measurement was understood. Labels: Excellent, Good, Poor.
+ *  Metrics: modal residual (max fractional mode error), SNR, tap repeatability (1 is perfect agreement), mode confidence. */
+export function dataFitQuality(r) {
+  if (!r) return { label: 'Poor', residual: null, snrDb: null, tapRepeatability: null, modeConfidence: 0, nTaps: 0, reasons: ['No measurement yet.'] };
+  const matched = r.best?.matched || [];
+  const residual = matched.length ? Math.max(...matched.map((m) => Math.abs(m.err ?? 0))) : null;
+  const snrDb = r.audio && Number.isFinite(r.audio.snrDb) ? r.audio.snrDb : null;
+  const nTaps = r.detection?.nTaps ?? r.nTaps ?? 0;
+  const peaks = r.detection?.peaks || [];
+  let cv = null;
+  if (Number.isFinite(r.f11_hz) && r.f11_hz > 0 && peaks.length) {
+    const p = peaks.find((q) => Math.abs(q.f / r.f11_hz - 1) < 0.03);
+    if (p && Number.isFinite(p.sd)) cv = p.sd / r.f11_hz;
+  }
+  const tapRepeatability = cv === null ? null : Math.max(0, Math.min(1, 1 - cv / 0.02));
+  const has11 = matched.some((m) => m.mode && m.mode[0] === 1 && m.mode[1] === 1);
+  const nStrong = matched.filter((m) => m.amp > 0.2).length;
+  const codes = new Set(r.codes || []);
+  let modeConfidence = 0;
+  if (has11) modeConfidence += 0.35;
+  if (matched.length >= 2) modeConfidence += 0.2;
+  if (matched.length >= 3) modeConfidence += 0.15;
+  if (nStrong >= 2) modeConfidence += 0.1;
+  if (r.quality === 'GOOD') modeConfidence += 0.15;
+  if (tapRepeatability !== null && tapRepeatability >= 0.5) modeConfidence += 0.1;
+  if (codes.has('AMBIGUOUS')) modeConfidence -= 0.25;
+  if (codes.has('WEAK_CONFIRM')) modeConfidence -= 0.15;
+  if (codes.has('FEW_TAPS')) modeConfidence -= 0.15;
+  if (codes.has('BENCH_SUSPECTED') || codes.has('NO_F11') || codes.has('POOR_FIT')) modeConfidence = Math.min(modeConfidence, 0.2);
+  modeConfidence = Math.max(0, Math.min(1, modeConfidence));
+  const reasons = [];
+  if (r.error) reasons.push('No clear taps were found.');
+  const audioBad = !!(r.audio && r.audio.ok === false);
+  if (audioBad) for (const issue of r.audio.issues || []) if (issue && issue.text) reasons.push(issue.text);
+  if (r.quality === 'BAD' || codes.has('POOR_FIT') || codes.has('NO_F11') || codes.has('BENCH_SUSPECTED')) reasons.push('The modal fit does not confidently explain the taps.');
+  if (residual === null && !r.error) reasons.push('No modes were matched.');
+  else if (residual !== null && residual > 0.02) reasons.push('Mode frequencies disagree with the membrane model by more than 2%.');
+  if (!r.error && modeConfidence < 0.25) reasons.push('Mode identification confidence is too low.');
+  const poor = !!(r.error || audioBad || r.quality === 'BAD' || residual === null || residual > 0.02 || modeConfidence < 0.25);
+  let label = 'Poor';
+  if (!poor && nTaps >= 3 && residual <= 0.02 && modeConfidence >= 0.6 && snrDb !== null && snrDb >= 18 && tapRepeatability !== null && tapRepeatability >= 0.25) label = 'Excellent';
+  else if (!poor && residual <= 0.02) label = 'Good';
+  if (label === 'Poor' && !reasons.length) reasons.push('Data fit quality is Poor.');
+  return { label, residual, snrDb, tapRepeatability, modeConfidence, nTaps, reasons };
+}
+
+/** How on-target the measured tension is for the selected printer band. Does not change the bands.
+ *  Labels: On target, Nearly on target, A little slack, A little tight, Too slack, Too tight, Unbalanced. */
+export function tensionQuality(a) {
+  if (!a || !Number.isFinite(a.value) || !Number.isFinite(a.alpha) || !a.band) return { label: 'Unknown', tone: 'muted' };
+  const [lo, hi] = a.band;
+  const v = a.value;
+  const span = hi - lo;
+  const mid = 0.5 * (lo + hi);
+  const near = Math.max(0.15 * span, 0.04 * Math.abs(mid));
+  let magnitude = 'in';
+  if (v < lo - near) magnitude = 'slack-far';
+  else if (v < lo) magnitude = 'slack-near';
+  else if (v > hi + near) magnitude = 'tight-far';
+  else if (v > hi) magnitude = 'tight-near';
+  let label = 'On target';
+  let tone = 'good';
+  if (magnitude === 'slack-far') { label = 'Too slack'; tone = 'bad'; }
+  else if (magnitude === 'tight-far') { label = 'Too tight'; tone = 'bad'; }
+  else if (magnitude === 'slack-near') { label = 'A little slack'; tone = 'warn'; }
+  else if (magnitude === 'tight-near') { label = 'A little tight'; tone = 'warn'; }
+  else if (a.alphaState === 'flag') { label = 'Unbalanced'; tone = 'warn'; }
+  else if (a.alphaState === 'watch' || a.borderline) { label = 'Nearly on target'; tone = 'warn'; }
+  return { label, tone, magnitude };
 }
 
 /** f11 -> T0 calibration curve: f11 = k * sqrt(T0) for each model; returns per-model k and points. */
