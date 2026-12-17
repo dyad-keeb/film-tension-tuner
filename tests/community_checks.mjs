@@ -233,7 +233,7 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
   const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
-  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
+  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'Why tension matters', 'Prusa SL1', 'does not publish', 'sounds like a drum', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
   if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in|Each tap shows up as a jump/.test(how)) fail('how-it-works.html still has the old phrasing');
@@ -406,7 +406,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (howText.colors < 12 || howText.katex < 6 || howText.raw || howText.mathml) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw, mathml: howText.mathml }));
   else if (howText.radical.length < 2 || howText.radical.some((c) => c && c !== 'none' && c !== 'normal')) fail('square roots have an extra radical: ' + JSON.stringify(howText.radical));
   else if (howText.imgs.length !== 4) fail('expected four figures, got ' + JSON.stringify(howText.imgs));
-  else if (!/best way to do it/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
+  else if (!/Why tension matters[\s\S]*Tapping the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/sounds like a drum/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
   else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
