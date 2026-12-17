@@ -1,13 +1,14 @@
 // app.js — thin UI shell. All physics lives in physics_core.js (plain data in, plain data out).
 import * as core from './physics_core.js';
 import { PRINTERS, FILMS, TARGET_BANDS } from './presets.js';
-import { MicRecorder, decodeAudio, ToneSynth } from './audio_engine.js';
+import { MicRecorder, decodeAudio, primeDecodeContext, ToneSynth } from './audio_engine.js';
 
 const $ = (id) => document.getElementById(id);
 const C = { blue: '#0071e3', ink: '#1d1d1f', muted: '#6e6e73', faint: '#a1a1a6', grid: '#f0f0f2', axis: '#d2d2d7', green: '#1d8a4e', amber: '#b25000', red: '#c92a2a' };
 const SANS = '-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif';
 const LINE_COLORS = ['#0071e3', '#1d1d1f', '#86868b', '#5e5ce6'];
 const ZONES = ['Center', 'Near long edge', 'Near short edge'];
+const DEFAULT_PRINTER_ID = { tilting: 's4u', nontilting: 's4' };
 const st = { printer: PRINTERS[0], film: FILMS[0], p: {}, tab: 'measure', result: null, targetT0: 1.0,
   style: 'tap', modeOn: { '1,1': true, '3,1': true, '5,1': true }, predicted: [], cal: null, edited: false, recording: false, advice: null };
 const synth = new ToneSynth();
@@ -30,6 +31,18 @@ function applyPreset() {
   st.targetT0 = nominalT0();
   if (P.id === 'custom') { $('dims').hidden = false; $('dimsBtn').setAttribute('aria-expanded', 'true'); }
   refreshMeta(); recompute();
+}
+function selectPrinter(id) {
+  const p = PRINTERS.find((x) => x.id === id);
+  if (!p) return;
+  st.printer = p;
+  $('printerSel').value = p.id;
+  st.result = null;
+  clearReadout();
+  $('details').hidden = true;
+  $('audioIssue').hidden = true;
+  applyPreset();
+  protoReset();
 }
 function refreshMeta() {
   const kind = st.p.kind; const b = $('kindBadge');
@@ -282,7 +295,7 @@ function drawCross() {
   const hit = (bx) => boxes.some((q) => overlaps(bx, q));
   const P = [fx(Tx), fy(Ty)];
   if (!idle) boxes.push([P[0] - 12, P[1] - 12, P[0] + 12, P[1] + 12]);
-  // alpha label: rotated to the ray's screen angle, centred on the ray
+  // alpha label: rotated to the ray's screen angle, centered on the ray
   window.__ftt.alphaLabel = null;
   if (ray) {
     const A = [fx(ray[0][0]), fy(ray[0][1])], B = [fx(ray[1][0]), fy(ray[1][1])];
@@ -429,7 +442,7 @@ function onOnset(t, dt) {
 // ------------------------------------------------------------ measure flow
 function setStatus(t, err) { const s = $('status'); s.textContent = t; s.className = 'status small ' + (err ? 'err' : 'muted'); }
 function runAnalysis(pcm, sampleRate, label) {
-  setStatus('Analysing ' + label + '...');
+  setStatus('Analyzing ' + label + '...');
   setTimeout(() => {
     const t = performance.now();
     try {
@@ -475,7 +488,7 @@ function renderResults(r, label, ms) {
     clearReadout();
     $('details').hidden = false; $('rModes').innerHTML = ''; $('rFlags').innerHTML = (r.flags || []).map((f) => '<li>' + f + '</li>').join(''); return;
   }
-  setStatus(label + ', ' + r.detection.nTaps + ' taps, ' + r.detection.peaks.length + ' consensus peaks, analysed in ' + ms.toFixed(0) + ' ms');
+  setStatus(label + ', ' + r.detection.nTaps + ' taps, ' + r.detection.peaks.length + ' consensus peaks, analyzed in ' + ms.toFixed(0) + ' ms');
   const A = assessment(r);
   const tilting = st.p.kind === 'tilting';
   updateReadoutTargets();
@@ -494,17 +507,27 @@ function renderResults(r, label, ms) {
   $('details').hidden = false;
 }
 async function onFile(ev) {
-  const f = ev.target.files[0]; if (!f) return; setTab('measure'); setStatus('Decoding ' + f.name + '...');
-  try { const { pcm, sampleRate } = await decodeAudio(await f.arrayBuffer(), f.name); runAnalysis(pcm, sampleRate, f.name); }
-  catch (e) { setStatus('Could not decode ' + f.name + ': ' + e.message, true); }
-  ev.target.value = '';
+  const input = ev.target;
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  primeDecodeContext();
+  const name = f.name || 'audio file';
+  setTab('measure');
+  setStatus('Decoding ' + name + '...');
+  try {
+    const { pcm, sampleRate } = await decodeAudio(await f.arrayBuffer(), name);
+    runAnalysis(pcm, sampleRate, name);
+  } catch (e) {
+    setStatus(e && e.message ? e.message : ('Could not decode ' + name + '. The file could not be read.'), true);
+  }
 }
 async function toggleRec() {
   const b = $('recBtn');
   if (!rec) {
     synth.stop(); syncPlay();
     rec = new MicRecorder({ onLevel: (pk, t) => { meterHist.push(pk); if (meterHist.length > 200) meterHist.shift(); $('recTime').textContent = t.toFixed(1) + ' s'; drawMeter(); }, onOnset });
-    try { onsetCount = 0; protoReset(); meterHist = []; await rec.start(); st.recording = true; guideUpdate(true); b.classList.add('on'); $('recLabel').textContent = 'Stop & analyse'; setStatus('Recording. Follow the tap guide.'); updateBanner(); }
+    try { onsetCount = 0; protoReset(); meterHist = []; await rec.start(); st.recording = true; guideUpdate(true); b.classList.add('on'); $('recLabel').textContent = 'Stop & analyze'; setStatus('Recording. Follow the tap guide.'); updateBanner(); }
     catch (e) { rec = null; setStatus('Microphone unavailable: ' + e.message, true); }
   } else {
     const r = rec; rec = null; st.recording = false; b.classList.remove('on'); $('recLabel').textContent = 'Record taps';
@@ -529,7 +552,14 @@ function updateMatchReadouts() {
   if (synth.playing) synth.set({ partials: tonePartials() });
 }
 function syncPlay() { const b = $('playBtn'); b.classList.toggle('on', synth.playing); b.textContent = synth.playing ? 'Stop chime' : 'Play target chime'; }
-async function togglePlay() { if (synth.playing) synth.stop(); else { synth.set({ partials: tonePartials(), style: st.style, volume: +$('vol').value }); await synth.play(); } syncPlay(); }
+function togglePlay() {
+  if (synth.playing) synth.stop();
+  else {
+    synth.set({ partials: tonePartials(), style: st.style, volume: +$('vol').value });
+    synth.play();
+  }
+  syncPlay();
+}
 function setTab(t) {
   st.tab = t; $('tabMeasure').classList.toggle('active', t === 'measure'); $('tabMatch').classList.toggle('active', t === 'match');
   $('tabMeasure').setAttribute('aria-selected', t === 'measure'); $('tabMatch').setAttribute('aria-selected', t === 'match');
@@ -541,10 +571,19 @@ function setTab(t) {
 async function init() {
   const table = await (await fetch('air_table.json')).json(); core.setAirTable(table);
   fillSelect($('printerSel'), PRINTERS); fillSelect($('filmSel'), FILMS);
-  $('printerSel').onchange = () => { st.printer = PRINTERS.find((p) => p.id === $('printerSel').value); st.result = null; clearReadout(); $('details').hidden = true; $('audioIssue').hidden = true; applyPreset(); protoReset(); };
+  $('printerSel').onchange = () => selectPrinter($('printerSel').value);
   $('filmSel').onchange = () => { st.film = FILMS.find((p) => p.id === $('filmSel').value); applyPreset(); };
   $('dimsBtn').onclick = () => { const d = $('dims'); d.hidden = !d.hidden; $('dimsBtn').setAttribute('aria-expanded', String(!d.hidden)); };
-  $('inKind').addEventListener('change', () => { const bd = TARGET_BANDS[$('inKind').value]; $('inLo').value = bd.lo; $('inHi').value = bd.hi; });
+  $('inKind').addEventListener('change', (ev) => {
+    const kind = $('inKind').value === 'nontilting' ? 'nontilting' : 'tilting';
+    if (st.printer.kind !== kind) {
+      ev.stopImmediatePropagation();
+      selectPrinter(DEFAULT_PRINTER_ID[kind]);
+      return;
+    }
+    const bd = TARGET_BANDS[kind];
+    $('inLo').value = bd.lo; $('inHi').value = bd.hi;
+  });
   for (const id of ['inLx', 'inLy', 'inWall', 'inT', 'inRho', 'inKind', 'inLo', 'inHi', 'inSetup', 'inAniso']) $(id).addEventListener('change', () => { st.edited = true; readInputs(); refreshMeta(); if (st.result) renderResults(st.result, st.resultLabel, st.resultMs); recompute(); guideUpdate(st.recording); });
   $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match');
   $('fileIn').onchange = onFile; $('recBtn').onclick = toggleRec;
