@@ -224,7 +224,7 @@ export function anisoGrid(n = 41, lo = 0.3, hi = 3.3) {
   return Array.from({ length: n }, (_, i) => Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * i / (n - 1)));
 }
 
-/** Two-step inversion (port of analyse() after peak extraction).
+/** Two-step inversion (port of analyze() after peak extraction).
  *  peaks: [{f, db, sd?, n?}] (db relative to loudest). anisoMode: 'fit' or a number (Tx/Ty). */
 export function solveFromPeaks(p) {
   const { Lx, Ly, mu, duct, M, setup } = geom(p);
