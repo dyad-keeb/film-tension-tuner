@@ -237,6 +237,11 @@ export async function communityChecks({ fail, ok, root, core }) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
   if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in|Each tap shows up as a jump/.test(how)) fail('how-it-works.html still has the old phrasing');
+  const balanceSvg = fs.readFileSync(path.join(root, 'how/form-studio-balance.svg'), 'utf8');
+  for (const bit of ['(1,1)', '(3,1)', '(5,1)', '(1,2)']) {
+    if (!balanceSvg.includes(bit)) fail('balance plot is missing mode line ' + bit);
+  }
+  if (!/straight line of tensions/.test(how)) fail('balance caption does not explain the mode lines');
   if (/varkey/.test(how) || /Audio never leaves/.test(how) || /\u2014|\u00b7/.test(how)) fail('how-it-works.html has a variable list, a footer note, or a non-keyboard mark');
   if (!fs.existsSync(path.join(root, 'vendor/katex/katex.min.js')) || !fs.existsSync(path.join(root, 'vendor/katex/fonts/KaTeX_Main-Regular.woff2'))) fail('vendored KaTeX files are missing');
   if (/\b[xy]\b/.test(how.replace(/max-width|text-decoration|viewport/g, ''))) fail('how-it-works.html uses an x or y axis name');
@@ -410,6 +415,9 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
+  const balanceImg = await howPage.$('img[src="how/form-studio-balance.svg"]');
+  if (!balanceImg) fail('balance plot image is missing');
+  else await balanceImg.screenshot({ path: '/opt/cursor/artifacts/how_it_works_balance_plot.png' });
   await howPage.setViewport({ width: 390, height: 844 });
   const mobileFit = await howPage.evaluate(() => {
     window.dispatchEvent(new Event('resize'));
