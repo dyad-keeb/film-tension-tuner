@@ -1,6 +1,6 @@
 // presets.js - printer & film presets. status: 'validated' (measured/fit) or 'approx' (estimate; edit to your vat).
 export const TARGET_BANDS = {
-  tilting: { lo: 0.85, hi: 1.15, nominal: 1.00, alphaNominal: 0.80, label: 'Tilting vat', note: 'T_short 0.85-1.15 N/mm (nominal 1.00), placeholder alpha 0.60-1.05 (nominal 0.80).' },
+  tilting: { lo: 0.50, hi: 0.90, nominal: 0.70, alphaNominal: 0.80, label: 'Tilting vat', note: 'T_short 0.50-0.90 N/mm (nominal 0.70), placeholder alpha 0.60-1.05 (nominal 0.80).' },
   nontilting: { lo: 0.17, hi: 0.27, nominal: 0.22, alphaNominal: 0.38, label: 'Non-tilting vat', note: 'T0 0.17-0.27 N/mm (nominal 0.22; factory Form Studio 1 0.189 inside), healthy alpha 0.25-0.55.' },
 };
 const approx = (note) => 'Approximate estimate, not measured (' + note + '). Measure your free film window edge to edge and edit.';

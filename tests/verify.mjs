@@ -167,17 +167,17 @@ function normalize(pcm, peak = 0.4) {
   return out;
 }
 
-const PARAMS = { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 1.0, aniso: 1 };
+const PARAMS = { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.70, aniso: 1 };
 const ANALYZE = { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
 
 function assertTension(label, r) {
   const t0 = r.T0_N_per_mm;
   const nTaps = r.detection && r.detection.nTaps;
   if (r.error) { fail(label + ' analysis error: ' + r.error); return; }
-  if (!(t0 > 0.7 && t0 < 1.3)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 1 N/mm');
+  if (!(t0 > 0.49 && t0 < 0.91)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 0.70 N/mm');
   else ok(label + ' T0 ' + t0.toFixed(3) + ' N/mm, f11 ' + (r.f11_hz || 0).toFixed(1) + ' Hz, ' + nTaps + ' taps, audio ' + (r.audio && r.audio.ok ? 'clean' : 'flagged'));
   if (!(nTaps >= 3)) fail(label + ' detected ' + nTaps + ' taps');
-  if (!(r.f11_hz > 170 && r.f11_hz < 220)) fail(label + ' f11 ' + r.f11_hz);
+  if (!(r.f11_hz > 140 && r.f11_hz < 185)) fail(label + ' f11 ' + r.f11_hz);
 }
 
 async function nodeDecodeChecks(fixtures) {
@@ -394,7 +394,7 @@ async function browserChecks(fixtures) {
     if (presetUi.nontilt.printer !== 's4' || presetUi.nontilt.kind !== 'nontilting' || presetUi.nontilt.badge !== 'Non-tilting vat' || presetUi.nontilt.lx !== '240' || presetUi.nontilt.lo !== '0.17') fail('non-tilting switch: ' + JSON.stringify(presetUi.nontilt));
     else ok('switching to a non-tilting vat selects Saturn 4 (s4)');
     if (/Edited by you/.test(presetUi.nontilt.provenance)) fail('kind switch marked the new preset as edited');
-    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.hi !== '1.15') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
+    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.lo !== '0.5' || presetUi.tilt.hi !== '0.9') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
     else ok('switching back to a tilting vat selects Saturn 4 Ultra (s4u)');
     if (presetUi.m7.printer !== 'm7' || presetUi.m7.kind !== 'nontilting' || presetUi.m7.lx !== '235' || presetUi.m7.ly !== '140' || presetUi.m7.wall !== '30') fail('m7 preset: ' + JSON.stringify(presetUi.m7));
     else ok('Anycubic M7 / M7 Pro selects 235 x 140 mm, non-tilting');

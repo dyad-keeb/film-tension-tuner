@@ -7,7 +7,7 @@ import { TARGET_BANDS } from '../presets.js';
 import { ANISO_WINDOWS } from '../physics_core.js';
 
 function roundTrip(core) {
-  const modes = core.predictModes({ Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 1, aniso: 1, nout: 12 });
+  const modes = core.predictModes({ Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.70, aniso: 1, nout: 12 });
   const pcm = core.synthTaps(modes, { sampleRate: 48000, tapTimes: [0.8, 2.0, 3.2, 4.4, 5.6, 6.8, 8.0, 9.2, 10.4], duration: 12, Q: 90, noise: 2e-5, seed: 3 });
   let peak = 0;
   for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
@@ -46,7 +46,7 @@ function baseEntry(over = {}) {
 export async function communityChecks({ fail, ok, root, core }) {
   const table = JSON.parse(fs.readFileSync(path.join(root, 'air_table.json'), 'utf8'));
   core.setAirTable(table);
-  if (TARGET_BANDS.tilting.lo !== 0.85 || TARGET_BANDS.tilting.hi !== 1.15 || TARGET_BANDS.tilting.nominal !== 1) fail('tilting target band changed');
+  if (TARGET_BANDS.tilting.lo !== 0.50 || TARGET_BANDS.tilting.hi !== 0.90 || TARGET_BANDS.tilting.nominal !== 0.70) fail('tilting target band changed');
   if (TARGET_BANDS.nontilting.lo !== 0.17 || TARGET_BANDS.nontilting.hi !== 0.27 || TARGET_BANDS.nontilting.nominal !== 0.22) fail('non-tilting target band changed');
   if (TARGET_BANDS.tilting.alphaNominal !== 0.8 || TARGET_BANDS.nontilting.alphaNominal !== 0.38) fail('nominal alpha changed');
   if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.6, 1.05])) fail('tilting alpha window changed');
@@ -78,26 +78,26 @@ export async function communityChecks({ fail, ok, root, core }) {
   const fitOf = (r) => core.dataFitQuality(r);
   const live = roundTrip(core);
   const liveFit = fitOf(live);
-  const liveAssess = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: live.T0_N_per_mm, Tx: live.Tx_N_per_mm, Ty: live.Ty_N_per_mm, band: [0.85, 1.15], band90: live.band90_N_per_mm });
+  const liveAssess = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: live.T0_N_per_mm, Tx: live.Tx_N_per_mm, Ty: live.Ty_N_per_mm, band: [0.50, 0.90], band90: live.band90_N_per_mm });
   if (liveFit.label !== 'Excellent') fail('synthetic taps data fit quality is ' + liveFit.label + ' ' + JSON.stringify(liveFit));
   else ok('clean taps are Excellent data fit quality');
   if (core.tensionQuality(liveAssess).label !== 'On target') fail('in-band tilting tension is ' + core.tensionQuality(liveAssess).label);
   else ok('in-band tilting tension is On target while data fit stays Excellent');
 
-  const slack = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.5, Tx: 0.5, Ty: 0.5, band: [0.85, 1.15] });
+  const slack = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.30, Tx: 0.30, Ty: 0.30, band: [0.50, 0.90] });
   if (core.tensionQuality(slack).label !== 'Too slack') fail('slack tension classified as ' + core.tensionQuality(slack).label);
   else if (fitOf(live).label !== 'Excellent') fail('tension class changed the data fit label');
   else ok('too-slack tension does not change data fit quality');
 
   const cases = [
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.82, Tx: 0.82, Ty: 0.82, band: [0.85, 1.15] }, 'A little slack'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.18, Tx: 1.18, Ty: 1.18, band: [0.85, 1.15] }, 'A little tight'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.85, 1.15] }, 'Too tight'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.55, Ty: 1, band: [0.85, 1.15] }, 'Nearly on target'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.45, Ty: 1, band: [0.85, 1.15] }, 'Unbalanced'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.47, Tx: 0.47, Ty: 0.47, band: [0.50, 0.90] }, 'A little slack'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.93, Tx: 0.93, Ty: 0.93, band: [0.50, 0.90] }, 'A little tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.50, 0.90] }, 'Too tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.385, Ty: 0.70, band: [0.50, 0.90] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.315, Ty: 0.70, band: [0.50, 0.90] }, 'Unbalanced'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.189, Tx: 0.117, Ty: 0.306, band: [0.17, 0.27] }, 'On target'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.1, Tx: 0.062, Ty: 0.162, band: [0.17, 0.27] }, 'Too slack'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 1, Ty: 1, band: [0.85, 1.15], band90: [0.8, 1.2] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.70, Ty: 0.70, band: [0.50, 0.90], band90: [0.45, 0.95] }, 'Nearly on target'],
   ];
   let classOk = true;
   for (const [input, label] of cases) {
@@ -234,7 +234,7 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
   const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
-  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'Why tension matters', 'Prusa SL1', 'does not publish', "I'm just a hobbyist", 'published build volume', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
+  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'Why film tension matters', 'Prusa SL1', 'does not publish', "I'm just a printing hobbyist", 'published build volume', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
   if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in|Each tap shows up as a jump/.test(how)) fail('how-it-works.html still has the old phrasing');
@@ -412,7 +412,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (howText.colors < 12 || howText.katex < 6 || howText.raw || howText.mathml) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw, mathml: howText.mathml }));
   else if (howText.radical.length < 2 || howText.radical.some((c) => c && c !== 'none' && c !== 'normal')) fail('square roots have an extra radical: ' + JSON.stringify(howText.radical));
   else if (howText.imgs.length !== 4) fail('expected four figures, got ' + JSON.stringify(howText.imgs));
-  else if (!/Why tension matters[\s\S]*Tapping the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/I'm just a hobbyist/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
+  else if (!/Why film tension matters[\s\S]*Tapping on the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/I'm just a printing hobbyist/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
   else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
   await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
