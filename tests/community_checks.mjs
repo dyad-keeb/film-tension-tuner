@@ -1,0 +1,318 @@
+// Dataset, fit-quality, tension-quality, submission gate, and plot checks.
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
+import * as community from '../community.js';
+import { TARGET_BANDS } from '../presets.js';
+import { ANISO_WINDOWS } from '../physics_core.js';
+
+function roundTrip(core) {
+  const modes = core.predictModes({ Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 1, aniso: 1, nout: 12 });
+  const pcm = core.synthTaps(modes, { sampleRate: 48000, tapTimes: [0.8, 2.0, 3.2, 4.4, 5.6, 6.8, 8.0, 9.2, 10.4], duration: 12, Q: 90, noise: 2e-5, seed: 3 });
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  const x = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) x[i] = pcm[i] * (0.4 / (peak || 1));
+  return core.analyzeRecording(x, 48000, { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' });
+}
+
+function baseEntry(over = {}) {
+  return {
+    schema: community.SCHEMA,
+    id: 'sample-printer-user',
+    printer_id: 's4u',
+    printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)',
+    vat_type: 'tilting',
+    source_type: 'user-adjusted',
+    film_material: 'PFA',
+    film_thickness_mm: 0.127,
+    L_long_mm: 240,
+    L_short_mm: 150,
+    wall_mm: 35,
+    setup: 'vat_air',
+    rho_kg_m3: 2150,
+    T0_N_per_mm: 1,
+    T_long_N_per_mm: 1,
+    T_short_N_per_mm: 1,
+    alpha: 1,
+    modes_hz: { '1,1': 192.2, '3,1': 300 },
+    data_fit_quality: { label: 'Excellent', modal_residual: 0.002, snr_db: 40, tap_repeatability: 0.99, mode_confidence: 0.8, n_taps: 9 },
+    submitted_at: '2026-12-17',
+    status: 'approved',
+    ...over,
+  };
+}
+
+export async function communityChecks({ fail, ok, root, core }) {
+  const table = JSON.parse(fs.readFileSync(path.join(root, 'air_table.json'), 'utf8'));
+  core.setAirTable(table);
+  if (TARGET_BANDS.tilting.lo !== 0.85 || TARGET_BANDS.tilting.hi !== 1.15 || TARGET_BANDS.tilting.nominal !== 1) fail('tilting target band changed');
+  if (TARGET_BANDS.nontilting.lo !== 0.17 || TARGET_BANDS.nontilting.hi !== 0.27 || TARGET_BANDS.nontilting.nominal !== 0.22) fail('non-tilting target band changed');
+  if (TARGET_BANDS.tilting.alphaNominal !== 1 || TARGET_BANDS.nontilting.alphaNominal !== 0.38) fail('nominal alpha changed');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.85, 1.05])) fail('tilting alpha window changed');
+  if (JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.25, 0.55])) fail('non-tilting alpha window changed');
+  else ok('target tension bands are unchanged');
+
+  const doc = JSON.parse(fs.readFileSync(path.join(root, 'community_dataset.json'), 'utf8'));
+  const fileCheck = community.validateDataset(doc);
+  if (!fileCheck.ok) fail('seed dataset failed validation: ' + JSON.stringify(fileCheck.problems));
+  else ok('seed dataset passes schema, fit, sanity, and outlier checks');
+  if (!doc.entries || doc.entries.length !== 1) fail('dataset should contain only the factory anchor, found ' + (doc.entries && doc.entries.length));
+  const seed = doc.entries[0];
+  const expect = { printer_name: 'Formlabs Form Studio 1', vat_type: 'nontilting', source_type: 'factory', T0_N_per_mm: 0.189, T_long_N_per_mm: 0.117, T_short_N_per_mm: 0.306, alpha: 0.38, status: 'approved' };
+  for (const [k, v] of Object.entries(expect)) if (!seed || seed[k] !== v) fail('seed ' + k + ' is ' + (seed && seed[k]));
+  if (!seed || !seed.modes_hz || seed.modes_hz['1,1'] !== 115.4) fail('seed f11 is not 115.4 Hz');
+  if (seed && seed.data_fit_quality.label !== 'Good') fail('seed data fit quality is ' + (seed && seed.data_fit_quality.label));
+  const blob = JSON.stringify(doc).toLowerCase();
+  if (/olebrogger|bench_flat|synthetic|fabricat/.test(blob)) fail('dataset contains a non-factory or third-party bench entry');
+  else ok('dataset is only the Form Studio 1 factory anchor');
+  if (!/status excluded hides/.test(doc.editing || '') || !fs.readFileSync(path.join(root, 'README.md'), 'utf8').includes('status` to `excluded`')) fail('editing instructions are missing');
+  else ok('editing instructions explain how to exclude an entry');
+
+  const script = spawnSync(process.execPath, ['scripts/validate_community.mjs'], { cwd: root, encoding: 'utf8' });
+  if (script.status !== 0) fail('validator script failed: ' + script.stdout + script.stderr);
+  else if (!/passes the checks/.test(script.stdout)) fail('validator report: ' + script.stdout);
+  else ok('validator script accepts the seed dataset');
+
+  const fitOf = (r) => core.dataFitQuality(r);
+  const live = roundTrip(core);
+  const liveFit = fitOf(live);
+  const liveAssess = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: live.T0_N_per_mm, Tx: live.Tx_N_per_mm, Ty: live.Ty_N_per_mm, band: [0.85, 1.15], band90: live.band90_N_per_mm });
+  if (liveFit.label !== 'Excellent') fail('synthetic taps data fit quality is ' + liveFit.label + ' ' + JSON.stringify(liveFit));
+  else ok('clean taps are Excellent data fit quality');
+  if (core.tensionQuality(liveAssess).label !== 'On target') fail('in-band tilting tension is ' + core.tensionQuality(liveAssess).label);
+  else ok('in-band tilting tension is On target while data fit stays Excellent');
+
+  const slack = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.5, Tx: 0.5, Ty: 0.5, band: [0.85, 1.15] });
+  if (core.tensionQuality(slack).label !== 'Too slack') fail('slack tension classified as ' + core.tensionQuality(slack).label);
+  else if (fitOf(live).label !== 'Excellent') fail('tension class changed the data fit label');
+  else ok('too-slack tension does not change data fit quality');
+
+  const cases = [
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.82, Tx: 0.82, Ty: 0.82, band: [0.85, 1.15] }, 'A little slack'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.18, Tx: 1.18, Ty: 1.18, band: [0.85, 1.15] }, 'A little tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.85, 1.15] }, 'Too tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.8, Ty: 1, band: [0.85, 1.15] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 0.7, Ty: 1, band: [0.85, 1.15] }, 'Unbalanced'],
+    [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.189, Tx: 0.117, Ty: 0.306, band: [0.17, 0.27] }, 'On target'],
+    [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.1, Tx: 0.062, Ty: 0.162, band: [0.17, 0.27] }, 'Too slack'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1, Tx: 1, Ty: 1, band: [0.85, 1.15], band90: [0.8, 1.2] }, 'Nearly on target'],
+  ];
+  let classOk = true;
+  for (const [input, label] of cases) {
+    const got = core.tensionQuality(core.vatAssessment(input)).label;
+    if (got !== label) { classOk = false; fail('tension quality for ' + JSON.stringify(input) + ' is ' + got + ', expected ' + label); }
+  }
+  if (classOk) ok('tension quality covers on target, close, slack, tight, and unbalanced');
+
+  const poor = fitOf({ error: 'no taps', quality: 'BAD', audio: { ok: false, snrDb: 3, issues: [{ text: 'Recording is too quiet. Move the mic closer and tap a little firmer, then re-record.' }] }, codes: ['POOR_FIT'] });
+  if (poor.label !== 'Poor' || !poor.reasons.length) fail('bad audio was not Poor: ' + JSON.stringify(poor));
+  else ok('bad audio and a poor modal fit are Poor data fit quality');
+
+  const few = { ...live, detection: { ...live.detection, nTaps: 2 } };
+  if (fitOf(few).label === 'Excellent') fail('two taps were marked Excellent');
+  else ok('fewer than 3 taps cannot be Excellent');
+
+  const built = community.buildEntry({
+    result: live, fit: liveFit, assessment: liveAssess, printerId: 's4u', printerName: 'Elegoo Saturn 4 Ultra (12K / 16K)', sourceType: 'user-adjusted',
+    filmMaterial: 'PFA', thicknessMm: 0.127, wallMm: 35, rho: 2150, setup: 'vat_air', Lx: 240, Ly: 150,
+  });
+  const passed = community.validateSubmission(built, doc.entries);
+  if (!passed.ok) fail('live submission blocked: ' + passed.blockers.join(' | '));
+  else if (passed.entry.status !== 'approved') fail('in-family submission status is ' + passed.entry.status);
+  else ok('a clean user-adjusted measurement is eligible and not an outlier');
+  if (/audio|pcm|wav|base64/i.test(JSON.stringify(built))) fail('built entry includes audio-like fields');
+  const body = community.submissionBody(passed.entry);
+  if (!/Audio is never uploaded or saved/.test(body) || !body.includes(community.SCHEMA)) fail('issue body is missing the privacy line or schema');
+  else ok('issue body states that audio is never uploaded');
+
+  const quiet = community.validateSubmission(baseEntry({ data_fit_quality: { label: 'Poor', modal_residual: 0.2, snr_db: 4, tap_repeatability: 0.1, mode_confidence: 0.1, n_taps: 1 } }), []);
+  if (quiet.ok || !quiet.blockers.some((b) => /Poor|2%|18 dB|3 clear taps|confidence|repeatability/i.test(b))) fail('poor fit was not explained: ' + quiet.blockers.join(' | '));
+  else ok('poor fit is blocked with a plain reason');
+
+  const yielded = community.validateSubmission(baseEntry({
+    T0_N_per_mm: 1.524, T_long_N_per_mm: 1.524, T_short_N_per_mm: 1.524, alpha: 1,
+    modes_hz: { '1,1': 800, '3,1': 1200 },
+  }), []);
+  if (yielded.ok || !yielded.blockers.some((b) => /12 MPa/.test(b))) fail('yield limit was not enforced: ' + yielded.blockers.join(' | '));
+  else ok('tension at the 12 MPa yield limit is blocked');
+
+  const negative = community.sanityErrors(baseEntry({ T0_N_per_mm: -1, T_long_N_per_mm: -1, T_short_N_per_mm: -1 }));
+  if (!negative.some((b) => /positive/.test(b))) fail('negative tension was accepted');
+  else ok('negative tension is rejected');
+  const wildAlpha = community.sanityErrors(baseEntry({ alpha: 0.01, T_long_N_per_mm: 0.01, T_short_N_per_mm: 1, T0_N_per_mm: 0.1 }));
+  if (!wildAlpha.some((b) => /alpha/.test(b))) fail('implausible alpha was accepted: ' + wildAlpha.join(' | '));
+  else ok('implausible alpha is rejected');
+  const ratio = community.sanityErrors(baseEntry({ modes_hz: { '1,1': 100, '3,1': 101 } }));
+  if (!ratio.some((b) => /\(3,1\)/.test(b))) fail('bad frequency ratio was accepted');
+  else ok('unrealistic mode frequency ratios are rejected');
+
+  const cohort = [0.18, 0.19, 0.2, 0.21, 0.22].map((T0, i) => baseEntry({
+    id: 's4u-ref-' + i, T0_N_per_mm: T0, T_long_N_per_mm: T0, T_short_N_per_mm: T0, alpha: 1,
+    status: 'approved', source_type: 'factory',
+    data_fit_quality: { label: 'Good', modal_residual: 0.01, snr_db: 30, tap_repeatability: 0.9, mode_confidence: 0.7, n_taps: 6 },
+  }));
+  const far = baseEntry({ id: 's4u-far', T0_N_per_mm: 0.9, T_long_N_per_mm: 0.9, T_short_N_per_mm: 0.9, alpha: 1 });
+  const farReport = community.outlierReport(far, cohort);
+  if (!farReport.established || !farReport.outlier) fail('established outlier was not flagged: ' + JSON.stringify(farReport));
+  else ok('a far point is flagged once a printer has 5 approved entries');
+  const near = community.outlierReport(baseEntry({ id: 's4u-near', T0_N_per_mm: 0.205, T_long_N_per_mm: 0.205, T_short_N_per_mm: 0.205 }), cohort);
+  if (near.outlier) fail('a point inside the cluster was flagged');
+  else ok('a point near the median is not an outlier');
+  const early = community.outlierReport(far, cohort.slice(0, 4));
+  if (early.established || early.outlier) fail('outlier rule ran before 5 approved entries');
+  else ok('outlier screening waits until 5 approved entries');
+  const manual = cohort.map((e, i) => i === 0 ? { ...e, status: 'outlier', T0_N_per_mm: 5, T_long_N_per_mm: 5, T_short_N_per_mm: 5 } : e);
+  const ignored = community.outlierReport(baseEntry({ id: 's4u-ok', T0_N_per_mm: 0.2, T_long_N_per_mm: 0.2, T_short_N_per_mm: 0.2 }), manual);
+  if (ignored.n !== 4) fail('manual outlier was included in the reference set: n=' + ignored.n);
+  else ok('manual outlier status is left out of the reference distribution');
+
+  const mixed = [
+    seed,
+    baseEntry({ id: 'keep', status: 'approved', source_type: 'factory' }),
+    baseEntry({ id: 'user-1', source_type: 'user-adjusted', status: 'approved' }),
+    baseEntry({ id: 'odd', status: 'outlier', source_type: 'user-adjusted' }),
+    baseEntry({ id: 'drop', status: 'excluded', source_type: 'factory' }),
+    baseEntry({ id: 'other', printer_id: 's4', printer_name: 'Elegoo Saturn 4', source_type: 'factory', status: 'approved' }),
+  ];
+  const shown = community.selectEntries(mixed, { printer: 'all', source: 'all' });
+  if (shown.some((e) => e.id === 'drop')) fail('excluded entry is visible');
+  if (!shown.some((e) => e.id === 'odd' && e.status === 'outlier')) fail('outlier entry was hidden');
+  const factoryOnly = community.selectEntries(mixed, { printer: 'all', source: 'factory' });
+  if (factoryOnly.some((e) => e.source_type !== 'factory') || factoryOnly.some((e) => e.status === 'excluded')) fail('factory filter kept user-adjusted or excluded rows');
+  const current = community.selectEntries(mixed, { printer: 'current', currentPrinterId: 's4u', source: 'all' });
+  if (current.some((e) => e.printer_id !== 's4u')) fail('this-printer filter leaked another printer');
+  if (community.approvedForPrinter(mixed, 's4u').some((e) => e.status !== 'approved')) fail('approved count included a non-approved row');
+  if (community.approvedForPrinter(doc.entries, 's4u').length !== 0) fail('Saturn 4 Ultra should have no approved community rows');
+  else ok('filters separate approved, outlier, excluded, factory, and user-adjusted');
+
+  const ids = ['s4u', 's4', 'm7', 'j2', 'form-studio-1'];
+  const colors = new Set(ids.map((id) => community.printerColor(id, ids)));
+  if (colors.size !== ids.length) fail('printer colors are not distinct: ' + [...colors].join(','));
+  else ok('printer colors are stable and distinct');
+  if (community.printerColor('form-studio-1', ids) !== community.printerColor('form-studio-1', ids)) fail('printer color is not stable');
+
+  const badIssue = community.validateSubmissionText('```json\n{"schema":"film-tension-community/1"}\n```', doc.entries);
+  if (badIssue.ok || badIssue.skipped) fail('incomplete issue was accepted');
+  else ok('an incomplete issue is rejected');
+  const goodIssue = community.validateSubmissionText(body, doc.entries);
+  if (!goodIssue.ok) fail('prefilled issue failed: ' + goodIssue.blockers.join(' | '));
+  else ok('a prefilled issue passes the same gate as the app');
+  const reportPath = path.join(root, 'community-report.md');
+  const eventPath = path.join(root, '.community-event.json');
+  fs.writeFileSync(eventPath, JSON.stringify({ issue: { body: '```json\n{"schema":"film-tension-community/1"}\n```' } }));
+  const issueRun = spawnSync(process.execPath, ['scripts/validate_community.mjs'], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, GITHUB_EVENT_NAME: 'issues', GITHUB_EVENT_PATH: eventPath, COMMUNITY_REPORT_PATH: reportPath },
+  });
+  const report = fs.existsSync(reportPath) ? fs.readFileSync(reportPath, 'utf8') : '';
+  fs.rmSync(eventPath, { force: true });
+  fs.rmSync(reportPath, { force: true });
+  if (issueRun.status === 0 || !/not eligible/.test(report)) fail('issue workflow did not fail a bad submission: ' + issueRun.stdout);
+  else ok('issue validation writes a failing report and does not merge');
+
+  const asciiFiles = ['community.js', 'community_dataset.json', 'scripts/validate_community.mjs', '.github/ISSUE_TEMPLATE/community-tension.md', '.github/workflows/community-data.yml'];
+  let asciiOk = true;
+  for (const fn of asciiFiles) {
+    const text = fs.readFileSync(path.join(root, fn), 'utf8');
+    const bad = text.match(/[^\n\r\t\x20-\x7E]/);
+    if (bad) { asciiOk = false; fail(fn + ' has a non-keyboard character ' + JSON.stringify(bad[0])); }
+  }
+  if (asciiOk) ok('new community files use plain keyboard characters');
+}
+
+export async function communityPageChecks(page, { fail, ok }) {
+  const read = () => page.evaluate(() => {
+    const empty = document.getElementById('commEmpty');
+    const points = window.__ftt.communityPoints || [];
+    return {
+      message: empty.textContent,
+      hidden: empty.hidden,
+      summary: document.getElementById('commSummary').textContent,
+      legend: document.getElementById('commLegend').textContent,
+      privacy: document.getElementById('sharePrivacy').textContent,
+      fitName: document.querySelector('#results .ro-row:nth-child(5) .ro-name').textContent,
+      tensionName: document.querySelector('#results .ro-row:nth-child(6) .ro-name').textContent,
+      points: points.map((p) => ({ plot: p.plot, id: p.id, filled: p.filled, color: p.color, outlier: p.outlier, printerId: p.printerId })),
+    };
+  });
+  let ui = await read();
+  if (ui.fitName.trim() !== 'Data fit quality' || ui.tensionName.trim() !== 'Tension quality') fail('readout names are "' + ui.fitName + '" / "' + ui.tensionName + '"');
+  else ok('readout shows Data fit quality and Tension quality');
+  if (ui.message !== 'No data for this printer yet!' || ui.hidden) fail('empty community message is hidden or wrong: ' + JSON.stringify(ui));
+  else ok('selected printer with no approved rows says "No data for this printer yet!"');
+  if (!/Audio is never uploaded or saved/.test(ui.privacy) || !/extracted numeric tension and modal data/.test(ui.privacy)) fail('privacy notice: ' + ui.privacy);
+  else ok('submission UI says audio is never uploaded or saved');
+  const balance = ui.points.filter((p) => p.plot === 'balance' && p.id === 'form-studio-1-factory');
+  const strength = ui.points.filter((p) => p.plot === 'strength' && p.id === 'form-studio-1-factory');
+  if (balance.length !== 1 || !balance[0].filled) fail('factory anchor is missing or not filled on Tension Balance: ' + JSON.stringify(ui.points));
+  else ok('the factory anchor is a filled mark on Tension Balance');
+  if (strength.length !== 1) fail('factory anchor is missing on Tension Strength');
+  else ok('the factory anchor is also on Tension Strength');
+  if (!/Formlabs Form Studio 1/.test(ui.legend) || !/Filled is factory-installed/.test(ui.legend)) fail('legend: ' + ui.legend);
+  else ok('legend names the printer and the factory mark');
+  fsMkdir();
+  await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_tilting.png', fullPage: true });
+
+  await page.select('#printerSel', 's4');
+  ui = await read();
+  if (ui.hidden || ui.message !== 'No data for this printer yet!') fail('non-tilting printer hid the empty message');
+  else if (!ui.points.some((p) => p.id === 'form-studio-1-factory' && p.plot === 'balance')) fail('factory anchor disappeared on a non-tilting printer');
+  else ok('non-tilting view still shows the anchor and the empty-printer message');
+  await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_nontilting.png', fullPage: true });
+
+  await page.select('#commPrinter', 'current');
+  ui = await read();
+  if (ui.points.length) fail('this-printer filter still drew points: ' + JSON.stringify(ui.points));
+  else if (ui.message !== 'No data for this printer yet!') fail('filtered empty state lost the message');
+  else ok('this-printer filter hides other printers and keeps the message');
+  await page.select('#commPrinter', 'all');
+  await page.select('#printerSel', 's4u');
+
+  await page.setViewport({ width: 390, height: 844 });
+  await page.screenshot({ path: '/opt/cursor/artifacts/community_mobile.png', fullPage: true });
+  await page.setViewport({ width: 1280, height: 900 });
+
+  await page.evaluate(() => {
+    window.__ftt.previewCommunity([
+      { id: 's4u-factory', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 1, T_long_N_per_mm: 1, T_short_N_per_mm: 1, alpha: 1, modes_hz: { '1,1': 190 } },
+      { id: 's4u-user', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.95, T_long_N_per_mm: 0.9, T_short_N_per_mm: 1, alpha: 0.9, modes_hz: { '1,1': 185 } },
+      { id: 's4-user', printer_id: 's4', printer_name: 'Elegoo Saturn 4', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.22, T_long_N_per_mm: 0.14, T_short_N_per_mm: 0.35, alpha: 0.4, modes_hz: { '1,1': 80 } },
+      { id: 's4u-odd', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'outlier', T0_N_per_mm: 1.3, T_long_N_per_mm: 1.3, T_short_N_per_mm: 1.3, alpha: 1, modes_hz: { '1,1': 220 } },
+      { id: 's4u-drop', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'excluded', T0_N_per_mm: 1.1, T_long_N_per_mm: 1.1, T_short_N_per_mm: 1.1, alpha: 1, modes_hz: { '1,1': 200 } },
+    ]);
+  });
+  ui = await read();
+  if (!ui.hidden) fail('message still shows after approved rows exist for this printer');
+  else ok('the empty message hides when this printer has approved rows');
+  const ids = new Set(ui.points.map((p) => p.id));
+  if (ids.has('s4u-drop')) fail('excluded preview point was drawn');
+  const factory = ui.points.find((p) => p.id === 's4u-factory' && p.plot === 'balance');
+  const user = ui.points.find((p) => p.id === 's4u-user' && p.plot === 'balance');
+  const odd = ui.points.find((p) => p.id === 's4u-odd' && p.plot === 'balance');
+  if (!factory || !factory.filled || !user || user.filled) fail('factory and user-adjusted marks are not distinct: ' + JSON.stringify(ui.points));
+  else ok('factory marks are filled and user-adjusted marks are open');
+  if (!odd || !odd.outlier) fail('outlier was not tagged on the plot');
+  else ok('outliers stay on the plot and are tagged');
+  if (factory && user && factory.color !== user.color) fail('same printer got two colors');
+  const other = ui.points.find((p) => p.id === 's4-user');
+  if (factory && other && factory.color === other.color) fail('different printers share a color in this preview');
+  else ok('different printers use different colors');
+  await page.evaluate(() => {
+    const src = document.getElementById('commSource');
+    src.value = 'factory';
+    src.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  ui = await read();
+  if (ui.points.some((p) => p.id === 's4u-user' || p.id === 's4-user')) fail('factory film filter still drew user-adjusted points');
+  else ok('film filter hides user-adjusted points');
+  await page.evaluate(() => window.__ftt.clearCommunityPreview());
+  await page.select('#commSource', 'all');
+  ui = await read();
+  if (ui.hidden || !ui.points.some((p) => p.id === 'form-studio-1-factory')) fail('clearing the preview did not restore the seed dataset');
+  else ok('preview data is not kept after the check');
+}
+
+function fsMkdir() {
+  fs.mkdirSync('/opt/cursor/artifacts', { recursive: true });
+}

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import * as core from '../physics_core.js';
 import { decodeAudio } from '../audio_engine.js';
 import { PRINTERS } from '../presets.js';
+import { communityChecks, communityPageChecks } from './community_checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join('/tmp', 'ftt-'));
@@ -51,7 +52,7 @@ initialise initialised initialising finalise serialise
 localise localisation characterise realise realised realising
 calibre fibre`.split(/\s+/);
 const british = new Set(BRITISH);
-const scanFiles = ['index.html', 'app.js', 'audio_engine.js', 'physics_core.js', 'presets.js', 'styles.css', 'README.md'];
+const scanFiles = ['index.html', 'app.js', 'audio_engine.js', 'physics_core.js', 'presets.js', 'styles.css', 'README.md', 'community.js', 'community_dataset.json', 'scripts/validate_community.mjs', '.github/ISSUE_TEMPLATE/community-tension.md', '.github/workflows/community-data.yml'];
 
 function spellcheck() {
   const word = /[A-Za-z']+/g;
@@ -399,6 +400,8 @@ async function browserChecks(fixtures) {
     else ok('Anycubic M7 / M7 Pro selects 235 x 140 mm, non-tilting');
     if (presetUi.back.printer !== 's4u') fail('could not return to s4u before analysis');
 
+    await communityPageChecks(page, { fail, ok, root });
+
     const junk = path.join(tmp, 'note.m4a');
     fs.writeFileSync(junk, 'this is not audio');
     const before = bucket.console.length + bucket.page.length;
@@ -428,8 +431,22 @@ async function browserChecks(fixtures) {
       if (rejects.length) fail(fx.name + ' unhandled rejections: ' + rejects.join(' | '));
       if (fx.kind === 'wav' && fx.sampleRate === 48000 && fx.channels === 1) {
         const shot = '/opt/cursor/artifacts/wav_upload_tension_readout.png';
-        await page.screenshot({ path: shot });
+        await page.screenshot({ path: shot, fullPage: true });
         shots.push(shot);
+        const qualities = await page.evaluate(() => ({
+          fit: document.getElementById('rQ').textContent,
+          tension: document.getElementById('rTQ').textContent,
+        }));
+        if (qualities.fit !== 'Excellent') fail('clean recording data fit quality is ' + qualities.fit + ', expected Excellent');
+        else ok('clean recording data fit quality is Excellent');
+        if (qualities.tension !== 'On target') fail('clean recording tension quality is ' + qualities.tension + ', expected On target');
+        else ok('clean recording tension quality is On target');
+        await page.select('#subSource', 'user-adjusted');
+        const gate = await page.evaluate(() => window.__ftt.submission);
+        if (!gate || !gate.ok) fail('clean recording was not eligible to submit: ' + JSON.stringify(gate && gate.blockers));
+        else ok('clean recording passes the submission gate');
+        if (gate && gate.entry && /audio|wav|pcm/i.test(JSON.stringify(gate.entry))) fail('submission payload looks like it includes audio');
+        else ok('submission payload is numeric tension data');
       }
       if (fx.kind === 'm4a' && fx.sampleRate === 48000 && fx.channels === 1) {
         const shot = '/opt/cursor/artifacts/m4a_upload_tension_readout.png';
@@ -566,6 +583,7 @@ async function browserChecks(fixtures) {
 spellcheck();
 presetChecks();
 staticSource();
+await communityChecks({ fail, ok, root, core });
 const fixtures = makeFixtures();
 await nodeDecodeChecks(fixtures);
 await browserChecks(fixtures);

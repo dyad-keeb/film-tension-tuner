@@ -68,7 +68,8 @@
         <div class="ro-row"><div class="ro-name">Tension strength <span class="ro-range" id="rT0T"></span></div><div class="ro-val"><b id="rT0">-</b></div></div>
         <div class="ro-row"><div class="ro-name">Alpha <span class="ro-hint">T<sub>long</sub>/T<sub>short</sub></span> <span class="ro-range" id="rAnT"></span></div><div class="ro-val"><b id="rAn">-</b></div></div>
         <div class="ro-row"><div class="ro-name">Fundamental f(1,1) <span class="ro-range" id="rF11T"></span></div><div class="ro-val"><b id="rF11">-</b></div></div>
-        <div class="ro-row"><div class="ro-name">Fit quality</div><div class="ro-val"><b id="rQ">-</b></div></div>
+        <div class="ro-row"><div class="ro-name">Data fit quality</div><div class="ro-val"><b id="rQ">-</b></div></div>
+        <div class="ro-row"><div class="ro-name">Tension quality</div><div class="ro-val"><b id="rTQ">-</b></div></div>
       </div>
       <div id="audioIssue" class="audio-issue" hidden></div>
 
@@ -95,6 +96,26 @@
       </div>
       <div id="status" class="status sub">No recording yet.</div>
 
+      <section id="share" class="share">
+        <div class="ro-title">Share this measurement</div>
+        <p class="sub" id="sharePrivacy">Audio is never uploaded or saved. Only the extracted numeric tension and modal data are included.</p>
+        <label class="sel">Printer<select id="subPrinter"></select></label>
+        <label class="sel" id="subNameWrap" hidden>Printer name<input id="subPrinterName" type="text" maxlength="80" autocomplete="off" spellcheck="false"></label>
+        <label class="sel">Film installation
+          <select id="subSource">
+            <option value="">Choose</option>
+            <option value="factory">Factory-installed</option>
+            <option value="user-adjusted">User-adjusted</option>
+          </select>
+        </label>
+        <p id="subWhy" class="subwhy" hidden></p>
+        <div class="submit-actions">
+          <button type="button" id="subGh" class="btn secondary" disabled>Submit on GitHub</button>
+          <button type="button" id="subCopy" class="btn secondary" disabled>Copy data</button>
+        </div>
+        <p id="subNote" class="sub"></p>
+      </section>
+
       <details id="details" class="disc" hidden>
         <summary>Mode lock details</summary>
         <table class="modes"><thead><tr><th>Mode</th><th>Measured</th><th>Model</th><th>Diff</th><th>Level</th></tr></thead><tbody id="rModes"></tbody></table>
@@ -120,6 +141,25 @@
   </section>
 
   <section class="visuals">
+    <section class="panel community" id="community">
+      <div class="community-head">
+        <h3>Community data</h3>
+        <label class="chk"><input type="checkbox" id="commShow" checked> Show on plots</label>
+      </div>
+      <div class="community-filters">
+        <label class="sel"><span>Printer</span><select id="commPrinter"></select></label>
+        <label class="sel"><span>Film</span>
+          <select id="commSource">
+            <option value="all">Factory and user-adjusted</option>
+            <option value="factory">Factory-installed</option>
+            <option value="user-adjusted">User-adjusted</option>
+          </select>
+        </label>
+      </div>
+      <p id="commEmpty" class="comm-empty" hidden>No data for this printer yet!</p>
+      <p id="commSummary" class="sub"></p>
+      <div id="commLegend" class="comm-legend"></div>
+    </section>
     <figure class="panel viz">
       <figcaption class="viz-head"><div class="viz-title"><h3>Spectrum</h3></div></figcaption>
       <canvas id="specCv" class="cv" height="260"></canvas>
