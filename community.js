@@ -224,6 +224,44 @@ export function validateDataset(doc) {
   return { ok: problems.length === 0, problems };
 }
 
+/** One physics curve per printer. Alpha is the median of that printer's approved rows, so outliers do not move it. */
+export function datasetGroups(entries) {
+  const by = new Map();
+  for (const e of entries || []) {
+    if (!e || e.status === 'excluded' || !e.printer_id) continue;
+    if (!by.has(e.printer_id)) by.set(e.printer_id, []);
+    by.get(e.printer_id).push(e);
+  }
+  const out = [];
+  for (const [printerId, rows] of by) {
+    const approved = rows.filter((e) => e.status === 'approved');
+    const pool = approved.length ? approved : rows;
+    const loc = robustLocation(pool.map((e) => e.alpha));
+    let rep = pool[0];
+    if (loc.median != null) {
+      for (const e of pool) {
+        const da = Math.abs((e.alpha ?? Infinity) - loc.median);
+        const db = Math.abs((rep.alpha ?? Infinity) - loc.median);
+        if (da < db) rep = e;
+      }
+    }
+    const nominal = rep && rep.vat_type === 'nontilting' ? 0.38 : 1;
+    out.push({
+      printerId,
+      printerName: rep.printer_name || printerId,
+      alpha: loc.median != null ? loc.median : nominal,
+      L_long_mm: rep.L_long_mm,
+      L_short_mm: rep.L_short_mm,
+      wall_mm: rep.wall_mm,
+      film_thickness_mm: rep.film_thickness_mm,
+      rho_kg_m3: rep.rho_kg_m3,
+      setup: rep.setup || 'vat_air',
+      vat_type: rep.vat_type,
+    });
+  }
+  return out;
+}
+
 /** Entries drawn on the plots. Excluded rows are omitted. Outliers stay, tagged, unless includeOutliers is false. */
 export function selectEntries(entries, { printer = 'all', source = 'all', currentPrinterId = '', includeOutliers = true } = {}) {
   return (entries || []).filter((e) => {

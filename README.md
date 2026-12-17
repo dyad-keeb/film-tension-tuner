@@ -18,6 +18,8 @@ To edit an entry, change it in that file on GitHub or locally. `status` controls
 
 Delete a row, or set `status` to `excluded`, to drop it. Do not add estimated or third-party bench measurements.
 
+On the plots, each printer in the legend can be turned on or off on its own. Tension Strength draws a curve for each printer that is on, using that printer's window and its median alpha, so a point is read against its own curve. Filled marks are factory-installed and open marks are user-adjusted.
+
 In the app, Share this measurement opens a GitHub issue with the extracted numbers, or copies them. A workflow checks new issues and pull requests that touch the dataset. It reports problems and does not merge.
 
 ## License

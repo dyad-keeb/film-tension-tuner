@@ -187,6 +187,19 @@ export async function communityChecks({ fail, ok, root, core }) {
   else ok('filters separate approved, outlier, excluded, factory, and user-adjusted');
 
   const ids = ['s4u', 's4', 'm7', 'j2', 'form-studio-1'];
+  const groups = community.datasetGroups([
+    { printer_id: 's4u', printer_name: 'Saturn', status: 'approved', alpha: 0.9, vat_type: 'tilting', L_long_mm: 240, L_short_mm: 150 },
+    { printer_id: 's4u', printer_name: 'Saturn', status: 'approved', alpha: 1.1, vat_type: 'tilting', L_long_mm: 240, L_short_mm: 150 },
+    { printer_id: 's4u', printer_name: 'Saturn', status: 'outlier', alpha: 3, vat_type: 'tilting', L_long_mm: 240, L_short_mm: 150 },
+    { printer_id: 's4u', printer_name: 'Saturn', status: 'excluded', alpha: 0.1, vat_type: 'tilting', L_long_mm: 100, L_short_mm: 50 },
+    { printer_id: 'form-studio-1', printer_name: 'Formlabs Form Studio 1', status: 'approved', alpha: 0.38, vat_type: 'nontilting', L_long_mm: 202, L_short_mm: 130, wall_mm: 25, film_thickness_mm: 0.127 },
+  ]);
+  const saturn = groups.find((g) => g.printerId === 's4u');
+  const studio = groups.find((g) => g.printerId === 'form-studio-1');
+  if (!saturn || Math.abs(saturn.alpha - 1) > 1e-9 || saturn.L_long_mm !== 240) fail('dataset curve alpha is ' + JSON.stringify(saturn));
+  else if (!studio || studio.alpha !== 0.38 || studio.L_long_mm !== 202 || studio.L_short_mm !== 130) fail('Form Studio curve group is ' + JSON.stringify(studio));
+  else ok('each printer curve uses the median alpha of its approved rows');
+
   const colors = new Set(ids.map((id) => community.printerColor(id, ids)));
   if (colors.size !== ids.length) fail('printer colors are not distinct: ' + [...colors].join(','));
   else ok('printer colors are stable and distinct');
@@ -230,6 +243,9 @@ export async function communityPageChecks(page, { fail, ok }) {
       hidden: empty.hidden,
       summary: document.getElementById('commSummary').textContent,
       legend: document.getElementById('commLegend').textContent,
+      chips: [...document.querySelectorAll('#commLegend .comm-chip')].map((b) => ({ id: b.getAttribute('data-id'), on: b.getAttribute('aria-pressed'), name: b.textContent })),
+      curves: (window.__ftt.communityCurves || []).map((c) => ({ printerId: c.printerId, k: c.k, alpha: c.alpha, color: c.color, L_long_mm: c.L_long_mm, L_short_mm: c.L_short_mm })),
+      printerMenu: !!document.getElementById('commPrinter'),
       privacy: document.getElementById('sharePrivacy').textContent,
       fitName: document.querySelector('#results .ro-row:nth-child(5) .ro-name').textContent,
       tensionName: document.querySelector('#results .ro-row:nth-child(6) .ro-name').textContent,
@@ -249,8 +265,16 @@ export async function communityPageChecks(page, { fail, ok }) {
   else ok('the factory anchor is a filled mark on Tension Balance');
   if (strength.length !== 1) fail('factory anchor is missing on Tension Strength');
   else ok('the factory anchor is also on Tension Strength');
-  if (!/Formlabs Form Studio 1/.test(ui.legend) || !/Filled is factory-installed/.test(ui.legend)) fail('legend: ' + ui.legend);
-  else ok('legend names the printer and the factory mark');
+  if (ui.printerMenu) fail('the single printer menu is still in the community card');
+  const chip = ui.chips.find((c) => c.id === 'form-studio-1');
+  if (!chip || chip.on !== 'true' || !/Formlabs Form Studio 1/.test(chip.name)) fail('printer toggle is ' + JSON.stringify(ui.chips));
+  else if (!/Filled marks are factory-installed/.test(ui.legend)) fail('legend key: ' + ui.legend);
+  else ok('legend toggles each printer with its own color');
+  const curve = ui.curves.find((c) => c.printerId === 'form-studio-1');
+  const onCurve = curve && Math.abs(curve.k * Math.sqrt(0.189) - 115.4) / 115.4;
+  if (!curve || curve.L_long_mm !== 202 || curve.L_short_mm !== 130 || !(onCurve < 0.03)) fail('Form Studio strength curve is ' + JSON.stringify(curve));
+  else if (balance[0].color !== curve.color) fail('curve color does not match the printer marks');
+  else ok('Tension Strength draws the Form Studio curve through its own point');
   fsMkdir();
   await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_tilting.png', fullPage: true });
 
@@ -261,12 +285,13 @@ export async function communityPageChecks(page, { fail, ok }) {
   else ok('non-tilting view still shows the anchor and the empty-printer message');
   await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_nontilting.png', fullPage: true });
 
-  await page.select('#commPrinter', 'current');
+  await page.click('#commLegend .comm-chip[data-id="form-studio-1"]');
   ui = await read();
-  if (ui.points.length) fail('this-printer filter still drew points: ' + JSON.stringify(ui.points));
-  else if (ui.message !== 'No data for this printer yet!') fail('filtered empty state lost the message');
-  else ok('this-printer filter hides other printers and keeps the message');
-  await page.select('#commPrinter', 'all');
+  if (ui.points.length || ui.curves.length) fail('turning a printer off still drew it: ' + JSON.stringify(ui.points) + ' ' + JSON.stringify(ui.curves));
+  else if (ui.chips.find((c) => c.id === 'form-studio-1').on !== 'false') fail('printer chip stayed on');
+  else if (ui.message !== 'No data for this printer yet!') fail('turning a dataset off hid the empty-printer message');
+  else ok('a printer toggle hides that dataset and keeps the empty message');
+  await page.click('#commLegend .comm-chip[data-id="form-studio-1"]');
   await page.select('#printerSel', 's4u');
 
   await page.setViewport({ width: 390, height: 844 });
@@ -275,11 +300,11 @@ export async function communityPageChecks(page, { fail, ok }) {
 
   await page.evaluate(() => {
     window.__ftt.previewCommunity([
-      { id: 's4u-factory', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 1, T_long_N_per_mm: 1, T_short_N_per_mm: 1, alpha: 1, modes_hz: { '1,1': 190 } },
-      { id: 's4u-user', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.95, T_long_N_per_mm: 0.9, T_short_N_per_mm: 1, alpha: 0.9, modes_hz: { '1,1': 185 } },
-      { id: 's4-user', printer_id: 's4', printer_name: 'Elegoo Saturn 4', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.22, T_long_N_per_mm: 0.14, T_short_N_per_mm: 0.35, alpha: 0.4, modes_hz: { '1,1': 80 } },
-      { id: 's4u-odd', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'outlier', T0_N_per_mm: 1.3, T_long_N_per_mm: 1.3, T_short_N_per_mm: 1.3, alpha: 1, modes_hz: { '1,1': 220 } },
-      { id: 's4u-drop', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'excluded', T0_N_per_mm: 1.1, T_long_N_per_mm: 1.1, T_short_N_per_mm: 1.1, alpha: 1, modes_hz: { '1,1': 200 } },
+      { id: 's4u-factory', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'approved', T0_N_per_mm: 1, T_long_N_per_mm: 1, T_short_N_per_mm: 1, alpha: 1.1, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 190 } },
+      { id: 's4u-user', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.95, T_long_N_per_mm: 0.9, T_short_N_per_mm: 1, alpha: 0.9, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 185 } },
+      { id: 's4-user', printer_id: 's4', printer_name: 'Elegoo Saturn 4', vat_type: 'nontilting', source_type: 'user-adjusted', status: 'approved', T0_N_per_mm: 0.22, T_long_N_per_mm: 0.14, T_short_N_per_mm: 0.35, alpha: 0.4, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 80 } },
+      { id: 's4u-odd', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'user-adjusted', status: 'outlier', T0_N_per_mm: 1.3, T_long_N_per_mm: 1.3, T_short_N_per_mm: 1.3, alpha: 3, L_long_mm: 240, L_short_mm: 150, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 220 } },
+      { id: 's4u-drop', printer_id: 's4u', printer_name: 'Elegoo Saturn 4 Ultra (12K / 16K)', vat_type: 'tilting', source_type: 'factory', status: 'excluded', T0_N_per_mm: 1.1, T_long_N_per_mm: 1.1, T_short_N_per_mm: 1.1, alpha: 1, L_long_mm: 100, L_short_mm: 50, wall_mm: 35, film_thickness_mm: 0.127, modes_hz: { '1,1': 200 } },
     ]);
   });
   ui = await read();
@@ -298,6 +323,16 @@ export async function communityPageChecks(page, { fail, ok }) {
   const other = ui.points.find((p) => p.id === 's4-user');
   if (factory && other && factory.color === other.color) fail('different printers share a color in this preview');
   else ok('different printers use different colors');
+  const both = ui.curves.map((c) => c.printerId).sort();
+  if (JSON.stringify(both) !== JSON.stringify(['s4', 's4u']) || Math.abs(ui.curves[0].k - ui.curves[1].k) < 1) fail('each toggled printer needs its own strength curve: ' + JSON.stringify(ui.curves));
+  else if (Math.abs(ui.curves.find((c) => c.printerId === 's4u').alpha - 1) > 1e-9) fail('outlier alpha moved the curve: ' + JSON.stringify(ui.curves));
+  else ok('Tension Strength draws one curve per toggled printer, ignoring outlier alpha');
+  await page.click('#commLegend .comm-chip[data-id="s4"]');
+  ui = await read();
+  if (ui.curves.some((c) => c.printerId === 's4') || ui.points.some((p) => p.printerId === 's4')) fail('the Saturn 4 toggle did not hide that dataset');
+  else if (!ui.curves.some((c) => c.printerId === 's4u')) fail('turning off one printer removed the other curve');
+  else ok('printer toggles compare any combination side by side');
+  await page.click('#commLegend .comm-chip[data-id="s4"]');
   await page.evaluate(() => {
     const src = document.getElementById('commSource');
     src.value = 'factory';

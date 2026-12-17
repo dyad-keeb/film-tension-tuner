@@ -238,11 +238,15 @@ canvas.cv{pointer-events:none;cursor:default}
 .community-filters select{min-width:0}
 .comm-empty{margin:10px 0 0;font-size:15px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
 #commSummary:empty{display:none}
-.comm-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:var(--muted)}
+.comm-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;align-items:center}
 .comm-legend:empty{display:none}
-.comm-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:baseline}
-.comm-legend i.open{background:#fff;box-shadow:inset 0 0 0 1.5px}
-.comm-key{flex-basis:100%}
+.comm-chip{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:3px 0;font:inherit;font-size:13px;color:var(--ink);cursor:pointer}
+.comm-chip i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.comm-chip.on{font-weight:600}
+.comm-chip:not(.on){color:var(--muted);font-weight:400}
+.comm-chip:not(.on) i{opacity:.28}
+.comm-chip:focus-visible{outline:2px solid rgba(0,113,227,.35);outline-offset:3px;border-radius:6px}
+.comm-key{flex-basis:100%;font-size:12px;color:var(--muted)}
 .share{display:grid;gap:8px}
 .share .sel{flex-direction:column;align-items:stretch;gap:4px;color:var(--muted)}
 .share select,.share input[type=text]{width:100%}
