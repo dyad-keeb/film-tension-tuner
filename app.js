@@ -50,8 +50,12 @@ function refreshMeta() {
   const kind = st.p.kind; const b = $('kindBadge');
   b.className = 'badge ' + kind; b.textContent = kind === 'nontilting' ? 'Non-tilting vat' : 'Tilting vat';
   const approx = st.printer.status === 'approx' || st.film.status === 'approx';
-  $('approxPill').hidden = !approx; $('approxPill').title = 'Approximate preset: measure your own vat and edit Dimension overrides';
-  const tagP = st.printer.status === 'validated' ? '' : st.printer.status === 'approx' ? '<b>approximate, measure and edit</b>. ' : 'custom. ';
+  $('approxPill').hidden = !approx;
+  const approxBits = [];
+  if (st.printer.status === 'approx') approxBits.push('Preset vat size is estimated from the published build volume');
+  if (st.film.status === 'approx') approxBits.push('Film preset is approximate');
+  $('approxPill').title = (approxBits.join('. ') || 'Approximate preset') + '. Measure and edit Dimension overrides';
+  const tagP = st.printer.status === 'validated' ? '' : st.printer.status === 'approx' ? '<b>estimated from the published build volume, measure and edit</b>. ' : 'custom. ';
   const tagF = st.film.status === 'validated' ? '' : st.film.status === 'approx' ? '<b>approximate</b>. ' : 'custom. ';
   $('provenance').innerHTML = 'Printer: ' + tagP + st.printer.source + '<br>Film: ' + tagF + st.film.source + (st.edited ? '<br><b>Edited by you.</b>' : '') +
     '<br>Span = free film window, straight edge to straight edge (corner rounding changes T<sub>0</sub> by &lt;0.1%).';
@@ -519,7 +523,7 @@ function renderResults(r, label, ms) {
   const fl = [...(r.quality === 'GOOD' ? ['<li class="ok">Mode lock good: ' + r.best.matched.length + ' peaks explained by one membrane.</li>'] : []),
     ...r.flags.map((f) => '<li class="' + (/POOR|NO PEAK|weak|bench/i.test(f) ? 'bad' : '') + '">' + f + '</li>')];
   if (A.alphaState === 'flag') fl.push('<li class="warn">alpha = ' + A.alpha.toFixed(2) + ': ' + A.alphaMsg + '.</li>');
-  if (st.printer.status === 'approx' && !st.edited) fl.push('<li>Preset dimensions are approximate. Measure your free film window for a trustworthy number.</li>');
+  if (st.printer.status === 'approx' && !st.edited) fl.push('<li>Preset vat size is estimated from the published build volume. Measure the free film window for a trustworthy number.</li>');
   $('rFlags').innerHTML = fl.join('');
   $('details').hidden = false;
   refreshShare();
