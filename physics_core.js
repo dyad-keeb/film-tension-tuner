@@ -448,7 +448,7 @@ export function verdict(T0, band90, target) {
  *  kind 'tilting': primary band is on T_short; 'nontilting': primary band is on mean T0.
  *  band: [lo, hi] N/mm (defaults 0.40-0.65 tilting, 0.17-0.27 non-tilting). band90: 90% band of T0 (optional). */
 /** Target alpha = T_long/T_short used for Match tone and pre-measurement previews. */
-export const TARGET_ALPHA = { tilting: 0.65, nontilting: 0.65 };
+export const TARGET_ALPHA = { tilting: 0.75, nontilting: 0.75 };
 /** Nominal target tension per vat kind: T_short for tilting, mean T0 for non-tilting. */
 export const NOMINAL_TENSION = { tilting: 0.52, nontilting: 0.22 };
 export function targetAlpha(kind) { return kind === 'nontilting' ? TARGET_ALPHA.nontilting : TARGET_ALPHA.tilting; }
@@ -460,9 +460,9 @@ export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
 }
 
 export const ANISO_WINDOWS = {
-  tilting: { healthy: [0.35, 0.95], flagLo: 0.30, flagHi: 1.10,
+  tilting: { healthy: [0.55, 1.00], flagLo: 0.45, flagHi: 1.15,
     lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis tighter than the short span' },
-  nontilting: { healthy: [0.35, 0.95], flagLo: 0.30, flagHi: 1.10,
+  nontilting: { healthy: [0.55, 1.00], flagLo: 0.45, flagHi: 1.15,
     lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis as tight as or tighter than the short span' },
 };
 export function vatAssessment({ kind = 'tilting', Lx_mm, Ly_mm, T0, Tx, Ty, band, band90 = null }) {

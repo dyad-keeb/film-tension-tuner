@@ -96,11 +96,11 @@ function presetChecks() {
   const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   if (!/DEFAULT_PRINTER_ID\s*=\s*\{\s*tilting:\s*'s4u',\s*nontilting:\s*'s4'\s*\}/.test(appJs)) fail('kind switch defaults changed');
   else ok('kind switch defaults are s4u and s4');
-  if (TARGET_ALPHA.tilting !== 0.65 || TARGET_ALPHA.nontilting !== 0.65) fail('TARGET_ALPHA is not unified at 0.65');
-  if (TARGET_BANDS.tilting.alphaNominal !== 0.65 || TARGET_BANDS.nontilting.alphaNominal !== 0.65) fail('preset nominal alpha is not 0.65');
-  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.35, 0.95]) || JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.35, 0.95])) fail('healthy alpha windows are not unified at 0.35-0.95');
-  if (ANISO_WINDOWS.tilting.flagLo !== 0.3 || ANISO_WINDOWS.tilting.flagHi !== 1.1 || ANISO_WINDOWS.nontilting.flagLo !== 0.3 || ANISO_WINDOWS.nontilting.flagHi !== 1.1) fail('alpha flag limits are not unified at 0.30-1.10');
-  else ok('alpha targets are unified at nominal 0.65 with healthy window 0.35-0.95');
+  if (TARGET_ALPHA.tilting !== 0.75 || TARGET_ALPHA.nontilting !== 0.75) fail('TARGET_ALPHA is not unified at 0.75');
+  if (TARGET_BANDS.tilting.alphaNominal !== 0.75 || TARGET_BANDS.nontilting.alphaNominal !== 0.75) fail('preset nominal alpha is not 0.75');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.55, 1]) || JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.55, 1])) fail('healthy alpha windows are not unified at 0.55-1.00');
+  if (ANISO_WINDOWS.tilting.flagLo !== 0.45 || ANISO_WINDOWS.tilting.flagHi !== 1.15 || ANISO_WINDOWS.nontilting.flagLo !== 0.45 || ANISO_WINDOWS.nontilting.flagHi !== 1.15) fail('alpha flag limits are not unified at 0.45-1.15');
+  else ok('alpha targets are unified at nominal 0.75 with healthy window 0.55-1.00');
 }
 
 function staticSource() {
@@ -160,7 +160,7 @@ function normalize(pcm, peak = 0.4) {
   return out;
 }
 
-const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52 * Math.sqrt(0.65), aniso: 0.65 };
+const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52 * Math.sqrt(0.75), aniso: 0.75 };
 const ANALYZE = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
 
 function assertTension(label, r) {
