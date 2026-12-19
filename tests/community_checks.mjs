@@ -247,7 +247,7 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (asciiOk) ok('new community files use plain keyboard characters');
   const how = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
-  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'Why film tension matters', 'Prusa SL1', 'does not publish', "I'm just a printing hobbyist", 'published build volume', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality']) {
+  for (const bit of ['<h1>How it works</h1>', 'Back to tuner', 'Why film tension matters', 'Prusa SL1', 'does not publish', "I'm just a printing hobbyist", 'published screen size', 'v-t0', 'v-alpha', 'v-ll', 'katex.min.js', 'katex.min.css', '\\frac', '241.7', '0.189', '0.306', 'beta', 'form-studio-spectrogram.png', 'form-studio-spectrum.svg', 'form-studio-strength.svg', 'form-studio-balance.svg', 'Data fit quality', 'Tension quality', 'https://www.youtube.com/watch?v=Om5BiG1LgKI', '233 by 142 mm', '113,000', 'Community Data tab']) {
     if (!how.includes(bit)) fail('how-it-works.html is missing ' + bit);
   }
   if (/rings like a drum|The sheet itself is only|do not become tension|Extra mass in|Each tap shows up as a jump/.test(how)) fail('how-it-works.html still has the old phrasing');
@@ -257,6 +257,8 @@ export async function communityChecks({ fail, ok, root, core }) {
   }
   if (!/straight line of tensions/.test(how)) fail('balance caption does not explain the mode lines');
   if (/varkey/.test(how) || /Audio never leaves/.test(how) || /\u2014|\u00b7/.test(how)) fail('how-it-works.html has a variable list, a footer note, or a non-keyboard mark');
+  if (/Fresh vs\. aged film and Formlabs cartridges|\\muu|v-mu|\bmu\b/.test(how)) fail('how-it-works.html still has the Formlabs cartridges section or the mu variable');
+  if (!/\\rho\\,t|\\rho \\, t/.test(how) && !/rho times t/.test(how)) fail('how-it-works.html does not expand areal mass as rho times t');
   if (!fs.existsSync(path.join(root, 'vendor/katex/katex.min.js')) || !fs.existsSync(path.join(root, 'vendor/katex/fonts/KaTeX_Main-Regular.woff2'))) fail('vendored KaTeX files are missing');
   if (/\b[xy]\b/.test(how.replace(/max-width|text-decoration|viewport/g, ''))) fail('how-it-works.html uses an x or y axis name');
   else ok('how it works page has the workflow and the color-coded formulas');
@@ -425,7 +427,7 @@ export async function communityPageChecks(page, { fail, ok }) {
     h1: document.querySelector('h1') && document.querySelector('h1').textContent,
     header: !!document.querySelector('header'),
     back: !!document.querySelector('a[href="index.html"]'),
-    colors: document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-mu, .v-air').length,
+    colors: document.querySelectorAll('.v-t0, .v-alpha, .v-ll, .v-ls, .v-tl, .v-ts, .v-f, .v-air').length,
     katex: document.querySelectorAll('.katex').length,
     imgs: [...document.querySelectorAll('figure img')].map((img) => img.getAttribute('src')),
     mathml: document.querySelectorAll('.katex-mathml, math').length,
@@ -440,7 +442,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (howText.colors < 12 || howText.katex < 6 || howText.raw || howText.mathml) fail('KaTeX did not render: ' + JSON.stringify({ colors: howText.colors, katex: howText.katex, raw: howText.raw, mathml: howText.mathml }));
   else if (howText.radical.length < 2 || howText.radical.some((c) => c && c !== 'none' && c !== 'normal')) fail('square roots have an extra radical: ' + JSON.stringify(howText.radical));
   else if (howText.imgs.length !== 4) fail('expected four figures, got ' + JSON.stringify(howText.imgs));
-  else if (!/Why film tension matters[\s\S]*Tapping on the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/I'm just a printing hobbyist/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
+  else if (!/Why film tension matters[\s\S]*Tapping on the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/I'm just a printing hobbyist/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/0\.455/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
   else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
   await howPage.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/how_it_works.png', fullPage: true });
