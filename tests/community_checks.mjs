@@ -285,15 +285,28 @@ export async function communityPageChecks(page, { fail, ok }) {
     points: (window.__ftt.communityPoints || []).length,
     curves: (window.__ftt.communityCurves || []).length,
     spec: getComputedStyle(document.getElementById('specFig')).display !== 'none',
+    spectro: getComputedStyle(document.getElementById('spectroFig')).display !== 'none',
     communityPane: document.getElementById('paneCommunity').hidden,
+    tabLabel: document.getElementById('tabCommunity').textContent,
     how: !!document.querySelector('a[href="how-it-works.html"]'),
   }));
-  if (tune.mode !== 'tune' || !tune.blue || tune.points || tune.curves || !tune.spec || !tune.communityPane) fail('Measure tab is showing community comparison: ' + JSON.stringify(tune));
+  if (tune.mode !== 'tune' || !tune.blue || tune.points || tune.curves || !tune.spec || !tune.spectro || !tune.communityPane) fail('Measure tab is showing community comparison: ' + JSON.stringify(tune));
   else if (!tune.how) fail('How it works link is missing from the header');
+  else if (tune.tabLabel !== 'Community Data') fail('community tab label is ' + tune.tabLabel);
   else ok('Measure keeps the tuning plots free of community comparison');
   fsMkdir();
   await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/measure_tuning_tab.png', fullPage: true });
   await page.click('#tabCommunity');
+  const communityCharts = await page.evaluate(() => ({
+    spectro: getComputedStyle(document.getElementById('spectroFig')).display,
+    spec: getComputedStyle(document.getElementById('specFig')).display,
+    balance: getComputedStyle(document.getElementById('crossFig')).display,
+    strength: getComputedStyle(document.getElementById('calFig')).display,
+    measureSpectro: null,
+  }));
+  if (communityCharts.spectro !== 'none' || communityCharts.spec !== 'none') fail('Community Data still shows unused audio charts: ' + JSON.stringify(communityCharts));
+  else if (communityCharts.balance === 'none' || communityCharts.strength === 'none') fail('Community Data hid a tension chart: ' + JSON.stringify(communityCharts));
+  else ok('Community Data shows Tension Balance and Tension Strength only');
   ui = await read();
   const balance = ui.points.filter((p) => p.plot === 'balance' && p.id === 'form-studio-1-factory');
   const strength = ui.points.filter((p) => p.plot === 'strength' && p.id === 'form-studio-1-factory');

@@ -36,6 +36,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 .seg-btn{border:0;background:transparent;padding:6px 10px;border-radius:7px;font-size:13px;font-weight:500;color:var(--ink);cursor:pointer;min-height:30px}
 .seg-btn.active{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.04);font-weight:600}
 .tabs{margin-bottom:16px}
+.tabs .seg-btn{padding:6px 4px;font-size:12.5px;white-space:nowrap}
 .pane{display:grid;gap:12px}
 .lbl{font-size:12px;color:var(--muted)}
 .bignum{font-size:46px;line-height:1.05;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
@@ -230,7 +231,8 @@ canvas.cv{pointer-events:none;cursor:default}
 .tones .chk{display:flex;align-items:center;font-size:13px}
 .tones .hz{padding-left:0}
 
-body[data-tab="community"] #specFig{display:none}
+body[data-tab="community"] #specFig,
+body[data-tab="community"] #spectroFig{display:none}
 body[data-tab="community"] .visuals{grid-template-columns:1fr 1fr}
 body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 @media (max-width:760px){body[data-tab="community"] .visuals{grid-template-columns:1fr}}
