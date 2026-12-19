@@ -2,7 +2,7 @@ name: Community data
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, labeled]
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -11,6 +11,7 @@ on:
       - 'physics_core.js'
       - 'air_table.json'
       - 'scripts/validate_community.mjs'
+      - 'scripts/append_community.mjs'
       - '.github/workflows/community-data.yml'
 
 permissions:
@@ -20,6 +21,7 @@ permissions:
 
 jobs:
   validate:
+    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -55,3 +57,42 @@ jobs:
       - name: Mark failed validation
         if: steps.validate.outcome == 'failure'
         run: exit 1
+
+  publish:
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Append approved submission to community_dataset.json
+        run: node scripts/append_community.mjs
+      - name: Commit and push dataset update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet community_dataset.json; then
+            git add community_dataset.json
+            git commit -m "Add approved community submission (#${{ github.event.issue.number }})"
+            git push origin main
+          fi
+      - name: Comment and close issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue_number = context.issue.number;
+            await github.rest.issues.createComment({
+              owner, repo, issue_number,
+              body: 'Published to community_dataset.json on main. GitHub Pages will update automatically.'
+            });
+            await github.rest.issues.update({ owner, repo, issue_number, state: 'closed' });

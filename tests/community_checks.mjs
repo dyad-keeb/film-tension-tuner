@@ -290,7 +290,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (!tune.how) fail('How it works link is missing from the header');
   else ok('Measure keeps the tuning plots free of community comparison');
   fsMkdir();
-  await page.screenshot({ path: '/opt/cursor/artifacts/measure_tuning_tab.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/measure_tuning_tab.png', fullPage: true });
   await page.click('#tabCommunity');
   ui = await read();
   const balance = ui.points.filter((p) => p.plot === 'balance' && p.id === 'form-studio-1-factory');
@@ -313,15 +313,15 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (ui.curves.length !== 1) fail('community tab drew more than the toggled curve: ' + JSON.stringify(ui.curves));
   else if (!ui.zones.length || ui.zones[0].color !== curve.color || ui.zones[0].color === '#0071e3' || ui.zones[0].color === '#1d8a4e') fail('target zone is not in the dataset color: ' + JSON.stringify(ui.zones));
   else ok('only the toggled dataset is drawn, with its own curve and target color');
-  await page.screenshot({ path: '/opt/cursor/artifacts/community_compare_formstudio.png', fullPage: true });
-  await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_tilting.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/community_compare_formstudio.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/community_sparse_tilting.png', fullPage: true });
 
   await page.select('#printerSel', 's4');
   ui = await read();
   if (ui.hidden || ui.message !== 'No data for this printer yet!') fail('non-tilting printer hid the empty message');
   else if (!ui.points.some((p) => p.id === 'form-studio-1-factory' && p.plot === 'balance')) fail('factory anchor disappeared on a non-tilting printer');
   else ok('non-tilting view still shows the anchor and the empty-printer message');
-  await page.screenshot({ path: '/opt/cursor/artifacts/community_sparse_nontilting.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/community_sparse_nontilting.png', fullPage: true });
 
   await page.click('#commLegend input[data-id="form-studio-1"]');
   ui = await read();
@@ -333,7 +333,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   await page.select('#printerSel', 's4u');
 
   await page.setViewport({ width: 390, height: 844 });
-  await page.screenshot({ path: '/opt/cursor/artifacts/community_mobile.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/community_mobile.png', fullPage: true });
   await page.setViewport({ width: 1280, height: 900 });
 
   await page.evaluate(() => {
@@ -371,7 +371,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (ui.zones.length !== 3 || new Set(ui.zones.map((z) => z.color)).size < 3) fail('target zones are not one color per printer: ' + JSON.stringify(ui.zones));
   else ok('three checked datasets each get a curve and a target color');
   if (!ui.points.some((p) => p.filled) || !ui.points.some((p) => !p.filled)) fail('preview is missing a factory or user-adjusted mark');
-  await page.screenshot({ path: '/opt/cursor/artifacts/community_multi_datasets.png', fullPage: true });
+  await page.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/community_multi_datasets.png', fullPage: true });
   await page.click('#commLegend input[data-id="m7"]');
   ui = await read();
   if (ui.curves.some((c) => c.printerId === 'm7') || ui.points.some((p) => p.printerId === 'm7')) fail('the M7 checkbox did not hide that dataset');
@@ -415,10 +415,10 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (!/Why film tension matters[\s\S]*Tapping on the film/.test(howText.body) || !/best way to do it/.test(howText.body) || !/I'm just a printing hobbyist/.test(howText.body) || !/115\.4/.test(howText.body) || !/0\.189/.test(howText.body) || !/Data fit quality just tells you/.test(howText.body) || !/Tension quality is separate/.test(howText.body)) fail('how it works page is missing the worked example');
   else if (!howText.spec || howText.overflow.some((n) => n > 1) || howText.pageOverflow > 1) fail('spectrogram or equation fit: ' + JSON.stringify({ spec: howText.spec, overflow: howText.overflow, pageOverflow: howText.pageOverflow }));
   else ok('how it works page renders the Form Studio 1 walkthrough');
-  await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works.png', fullPage: true });
+  await howPage.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/how_it_works.png', fullPage: true });
   const balanceImg = await howPage.$('img[src="how/form-studio-balance.svg"]');
   if (!balanceImg) fail('balance plot image is missing');
-  else await balanceImg.screenshot({ path: '/opt/cursor/artifacts/how_it_works_balance_plot.png' });
+  else await balanceImg.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/how_it_works_balance_plot.png' });
   await howPage.setViewport({ width: 390, height: 844 });
   const mobileFit = await howPage.evaluate(() => {
     window.dispatchEvent(new Event('resize'));
@@ -428,10 +428,10 @@ export async function communityPageChecks(page, { fail, ok }) {
     };
   });
   if (mobileFit.overflow.some((n) => n > 1) || mobileFit.pageOverflow > 1) fail('equations overflow on a phone: ' + JSON.stringify(mobileFit));
-  await howPage.screenshot({ path: '/opt/cursor/artifacts/how_it_works_mobile.png', fullPage: true });
+  await howPage.screenshot({ path: (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/how_it_works_mobile.png', fullPage: true });
   await howPage.close();
 }
 
 function fsMkdir() {
-  fs.mkdirSync('/opt/cursor/artifacts', { recursive: true });
+  fs.mkdirSync(process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts', { recursive: true });
 }

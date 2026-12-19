@@ -1,4 +1,4 @@
-// app.js — thin UI shell. All physics lives in physics_core.js (plain data in, plain data out).
+// app.js - thin UI shell. All physics lives in physics_core.js (plain data in, plain data out).
 import * as core from './physics_core.js';
 import * as community from './community.js';
 import { PRINTERS, FILMS, TARGET_BANDS } from './presets.js';
@@ -18,7 +18,24 @@ let rec = null, meterHist = [];
 window.__ftt = { specLabels: [], alphaLabel: null, chartText: [], plots: {} };   // label boxes for automated visual checks
 
 // ------------------------------------------------------------ setup
-function fillSelect(sel, items) { sel.innerHTML = items.map((x) => '<option value="' + x.id + '">' + x.name + (x.status === 'approx' ? ' (approx.)' : '') + '</option>').join(''); }
+function fillSelect(sel, items) {
+  const hasGroup = items.some((x) => x.group);
+  if (!hasGroup) {
+    sel.innerHTML = items.map((x) => '<option value="' + x.id + '">' + x.name + (x.status === 'approx' ? ' (approx.)' : '') + '</option>').join('');
+    return;
+  }
+  const groups = new Map();
+  for (const x of items) {
+    const g = x.group || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(x);
+  }
+  let html = '';
+  for (const [g, list] of groups) {
+    html += '<optgroup label="' + g + '">' + list.map((x) => '<option value="' + x.id + '">' + x.name + (x.status === 'approx' ? ' (approx.)' : '') + '</option>').join('') + '</optgroup>';
+  }
+  sel.innerHTML = html;
+}
 function readInputs() {
   const n = (id) => parseFloat($(id).value);
   st.p = { Lx_mm: n('inLx'), Ly_mm: n('inLy'), wall_mm: n('inWall'), thickness_mm: n('inT'), rho_film: n('inRho'),
@@ -39,6 +56,10 @@ function selectPrinter(id) {
   if (!p) return;
   st.printer = p;
   $('printerSel').value = p.id;
+  if (p.film) {
+    const fMatch = FILMS.find((x) => x.id === p.film);
+    if (fMatch) { st.film = fMatch; $('filmSel').value = fMatch.id; }
+  }
   st.result = null;
   clearReadout();
   $('details').hidden = true;
@@ -140,6 +161,135 @@ function niceTicks(lo, hi, n) { const s = (hi - lo) / n, m = 10 ** Math.floor(Ma
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 // Spectrum: curve + mode lines, labels placed with strict collision avoidance
+// Toned-down scientific color scale for the spectrogram (off-white -> slate blue -> amber -> coral)
+function spectroRGB(t) {
+  const v = Math.max(0, Math.min(1, t));
+  const stops = [
+    [0.00, [248, 249, 251]],
+    [0.25, [202, 220, 236]],
+    [0.52, [68, 114, 162]],
+    [0.78, [214, 122, 42]],
+    [1.00, [168, 42, 34]],
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [a, ca] = stops[i], [b, cb] = stops[i + 1];
+    if (v <= b) {
+      const u = (v - a) / (b - a);
+      return [
+        Math.round(ca[0] + (cb[0] - ca[0]) * u),
+        Math.round(ca[1] + (cb[1] - ca[1]) * u),
+        Math.round(ca[2] + (cb[2] - ca[2]) * u),
+      ];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+function drawSpectrogram() {
+  const cv = $('spectroCv');
+  if (!cv) return;
+  const { g, w, h } = prep(cv);
+  const x0 = 46, x1 = w - 14, y0 = 22, y1 = h - 32;
+  const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
+  const hasReal = !!(st.result && st.result.spectrogram && st.result.spectrogram.nTimes);
+  const subEl = $('spectroSub');
+  if (hasReal) {
+    const sg = st.result.spectrogram;
+    const tMin = sg.times_ms[0], tMax = sg.times_ms[sg.nTimes - 1];
+    const fMin = 0, fMax = sg.fMaxHz || 1000;
+    if (subEl) subEl.textContent = 'Averaged across ' + sg.nTapsUsed + ' tap' + (sg.nTapsUsed === 1 ? '' : 's') + ' (skip first ' + sg.skipMs + ' ms)';
+    // Render dbGrid to offscreen ImageData
+    const off = document.createElement('canvas');
+    off.width = sg.nTimes; off.height = sg.nFreqs;
+    const og = off.getContext('2d');
+    const img = og.createImageData(sg.nTimes, sg.nFreqs);
+    const data = img.data;
+    const dbSpan = Math.max(1, sg.maxDb - sg.minDb);
+    for (let ti = 0; ti < sg.nTimes; ti++) {
+      for (let fi = 0; fi < sg.nFreqs; fi++) {
+        const db = sg.dbGrid[ti * sg.nFreqs + fi];
+        const norm = (db - sg.minDb) / dbSpan;
+        const [r, gr, b] = spectroRGB(norm);
+        const py = sg.nFreqs - 1 - fi;
+        const idx = (py * sg.nTimes + ti) * 4;
+        data[idx] = r; data[idx + 1] = gr; data[idx + 2] = b; data[idx + 3] = 255;
+      }
+    }
+    og.putImageData(img, 0, 0);
+    g.save();
+    g.imageSmoothingEnabled = true;
+    g.drawImage(off, x0, y0, pw, ph);
+    g.restore();
+
+    const fx = (t) => x0 + pw * (t - tMin) / Math.max(1, tMax - tMin);
+    const fy = (f) => y1 - ph * (f - fMin) / Math.max(1, fMax - fMin);
+    // Subtle vertical marker where finger-impact skip ends
+    if (sg.skipMs > tMin && sg.skipMs < tMax) {
+      const sx = fx(sg.skipMs);
+      g.save();
+      g.fillStyle = 'rgba(29,29,31,.05)';
+      g.fillRect(x0, y0, Math.max(0, sx - x0), ph);
+      g.strokeStyle = 'rgba(29,29,31,.55)';
+      g.lineWidth = 1;
+      g.setLineDash([4, 3]);
+      g.beginPath(); g.moveTo(sx, y0); g.lineTo(sx, y1); g.stroke();
+      g.setLineDash([]);
+      g.font = '10px ' + SANS; g.fillStyle = C.ink; g.textAlign = 'left';
+      haloText(g, sg.skipMs + ' ms ring-down', Math.min(sx + 5, x1 - 88), y0 + 13);
+      g.restore();
+    }
+    // Subtle matched-mode frequency labels along right edge (skip overlapping labels, breathing modes first)
+    if (st.result?.residuals?.length) {
+      g.save(); g.font = '10px ' + SANS; g.textAlign = 'right';
+      const usedYs = [];
+      const sortedRes = [...st.result.residuals].sort((a, b) => (b.isBreathing - a.isBreathing) || (b.amp - a.amp));
+      for (const m of sortedRes) {
+        if (m.peak > fMax) continue;
+        const my = fy(m.peak);
+        if (usedYs.some((uy) => Math.abs(uy - my) < 13)) continue;
+        usedYs.push(my);
+        g.strokeStyle = 'rgba(29,29,31,.35)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x1 - 5, my); g.lineTo(x1, my); g.stroke();
+        g.fillStyle = m.isBreathing ? C.blue : C.ink;
+        haloText(g, '(' + m.mode.join(',') + ')', x1 - 7, my + 3);
+      }
+      g.restore();
+    }
+    axes(g, x0, y0, x1, y1, niceTicks(Math.max(0, tMin), tMax, 5), niceTicks(0, fMax, 5), fx, fy, 'Time after strike (ms)', 'Frequency (Hz)');
+    g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+    window.__ftt.plots.spectro = { x0, x1, y0, y1, w, h, tMin, tMax, fMin, fMax, spec: sg };
+  } else {
+    // Clean synthetic target ring-down preview when idle or on Match tab
+    const tMin = 0, tMax = 480, fMin = 0, fMax = 800;
+    const fx = (t) => x0 + pw * (t - tMin) / (tMax - tMin);
+    const fy = (f) => y1 - ph * (f - fMin) / (fMax - fMin);
+    if (subEl) subEl.textContent = 'Target ring-down preview (record or upload taps)';
+    g.fillStyle = '#f8f9fb'; g.fillRect(x0, y0, pw, ph);
+    const modes = (st.predicted || []).filter((m) => m.isBreathing && m.f <= fMax).slice(0, 4);
+    for (const m of modes) {
+      const y = fy(m.f);
+      const tau = 260 / Math.max(0.7, m.f / (modes[0]?.f || 120));
+      const grad = g.createLinearGradient(x0, y, x1, y);
+      grad.addColorStop(0, 'rgba(68,114,162,' + (0.45 * Math.min(1, m.relLoudness + 0.25)).toFixed(2) + ')');
+      grad.addColorStop(Math.min(0.95, tau / 480), 'rgba(68,114,162,0.14)');
+      grad.addColorStop(1, 'rgba(68,114,162,0.02)');
+      g.strokeStyle = grad; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
+      g.font = '10px ' + SANS; g.fillStyle = C.muted; g.textAlign = 'right';
+      g.fillText('(' + m.label.join(',') + ') ' + m.f.toFixed(0) + ' Hz', x1 - 6, y - 4);
+    }
+    const sx = fx(55);
+    g.save(); g.strokeStyle = 'rgba(29,29,31,.35)'; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(sx, y0); g.lineTo(sx, y1); g.stroke(); g.setLineDash([]);
+    g.font = '10px ' + SANS; g.fillStyle = C.muted; g.textAlign = 'left';
+    g.fillText('55 ms ring-down', sx + 5, y0 + 13);
+    g.restore();
+    axes(g, x0, y0, x1, y1, niceTicks(0, tMax, 5), niceTicks(0, fMax, 5), fx, fy, 'Time after strike (ms)', 'Frequency (Hz)');
+    g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+    window.__ftt.plots.spectro = { x0, x1, y0, y1, w, h, tMin, tMax, fMin, fMax, spec: null, previewModes: modes };
+  }
+}
+
 function drawSpectrum() {
   const { g, w, h } = prep($('specCv'));
   const modes = st.predicted || []; const f11 = modes[0]?.f || 200;
@@ -279,10 +429,24 @@ function drawCross() {
   // keep the healthy target zone in view even when the measured point is far from it
   const zk = st.p.kind === 'nontilting' ? 'nontilting' : 'tilting', zW = core.ANISO_WINDOWS[zk], [zaLo, zaHi] = zW.healthy;
   const zLong = zk === 'tilting' ? zaHi * st.p.hi : st.p.hi * Math.sqrt(zaHi), zShort = zk === 'tilting' ? st.p.hi : st.p.hi / Math.sqrt(zaLo);
-  const xmax = Math.max(Tx * 2.2, ...X.lines.filter((l) => l.Tx_int < Tx * 6).map((l) => l.Tx_int * 1.06), zLong * 1.15, 0.1);
-  const ymax = Math.max(Ty * 1.9, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, 0.1);
-  const fx = (v) => x0 + (x1 - x0) * v / xmax, fy = (v) => y1 - (y1 - y0) * v / ymax;
-  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax };
+  const needX = Math.max(Tx * 2.0, ...X.lines.filter((l) => l.Tx_int < Tx * 5).map((l) => l.Tx_int * 1.06), zLong * 1.15, 0.1);
+  const needY = Math.max(Ty * 1.85, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, 0.1);
+  const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
+  // Strict 1:1 N/mm per pixel scale so alpha = 1 is a true 45-degree diagonal
+  const pxPerN = Math.min(pw / needX, ph / needY);
+  const xmax = pw / pxPerN, ymax = ph / pxPerN;
+  const fx = (v) => x0 + v * pxPerN, fy = (v) => y1 - v * pxPerN;
+  const balPts = [];
+  if (!measureIdle()) {
+    balPts.push({ label: 'Measured', Tl: Tx, Ts: Ty, alpha: Tx / Ty, T0: Math.sqrt(Tx * Ty), x: fx(Tx), y: fy(Ty) });
+    if (st.tab === 'measure' && st.result?.competingHypotheses?.length) {
+      for (const ch of st.result.competingHypotheses) {
+        const cLS = lsTensions(ch.Tx_N_per_mm, ch.Ty_N_per_mm);
+        balPts.push({ label: 'Competing (' + Math.round(ch.scoreRatio * 100) + '%)', Tl: cLS.Tl, Ts: cLS.Ts, alpha: cLS.Tl / cLS.Ts, T0: ch.T0_N_per_mm, x: fx(cLS.Tl), y: fy(cLS.Ts), competing: true });
+      }
+    }
+  }
+  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax, pxPerN, points: balPts };
   const fmt = (v) => (xmax < 1.2 ? v.toFixed(2) : v.toFixed(1));
   drawHealthyZone(g, fx, fy, xmax, ymax);
   axes(g, x0, y0, x1, y1, niceTicks(0, xmax, 5).map(fmt).map(Number), niceTicks(0, ymax, 5).map(fmt).map(Number), fx, fy, 'T_long (N/mm)', 'T_short (N/mm)');
@@ -294,6 +458,24 @@ function drawCross() {
     return [[ax + t0 * dx, ay + t0 * dy], [ax + t1 * dx, ay + t1 * dy]];
   };
   const idle = measureIdle();
+  // Faint 45-degree alpha = 1 reference diagonal
+  const diagEnd = Math.min(xmax, ymax);
+  g.save(); g.strokeStyle = 'rgba(110,110,115,.22)'; g.lineWidth = 1; g.setLineDash([2, 4]);
+  g.beginPath(); g.moveTo(fx(0), fy(0)); g.lineTo(fx(diagEnd), fy(diagEnd)); g.stroke(); g.setLineDash([]);
+  g.font = '10px ' + SANS; g.fillStyle = C.faint; g.textAlign = 'right';
+  g.fillText('alpha = 1', fx(diagEnd) - 4, fy(diagEnd) + 12);
+  g.restore();
+  // Subtle hollow marker for competing low-mode hypothesis if present
+  if (!idle && st.tab === 'measure' && st.result?.competingHypotheses?.length) {
+    for (const ch of st.result.competingHypotheses) {
+      const cLS = lsTensions(ch.Tx_N_per_mm, ch.Ty_N_per_mm);
+      if (cLS.Tl <= xmax && cLS.Ts <= ymax) {
+        g.save(); g.strokeStyle = C.amber; g.fillStyle = '#fff'; g.lineWidth = 1.6;
+        g.beginPath(); g.arc(fx(cLS.Tl), fy(cLS.Ts), 4.2, 0, 7); g.fill(); g.stroke();
+        g.restore();
+      }
+    }
+  }
   const ray = idle ? null : clipSeg(0, 0, Tx * 100, Ty * 100);
   if (ray) { g.strokeStyle = 'rgba(0,113,227,.55)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(fx(0), fy(0)); g.lineTo(fx(ray[1][0]), fy(ray[1][1])); g.stroke(); }
   const xLong = !(st.p.Ly_mm > st.p.Lx_mm);
@@ -418,6 +600,7 @@ function drawAll() {
   window.__ftt.chartText = [];
   window.__ftt.plots = {};
   window.__ftt.targetLabels = {};
+  drawSpectrogram();
   window.__ftt.communityPoints = [];
   window.__ftt.communityCurves = [];
   window.__ftt.drawn = { measureIdle: measureIdle() };
@@ -524,7 +707,7 @@ function renderResults(r, label, ms) {
   const tq = core.tensionQuality(A);
   $('rTQ').textContent = tq.label;
   $('rTQ').style.color = toneColor(tq.tone);
-  $('rModes').innerHTML = r.residuals.map((m) => '<tr><td style="color:' + (m.isBreathing ? C.blue : C.muted) + '">(' + m.mode.join(',') + ')</td><td>' + m.peak.toFixed(1) + '</td><td>' + (m.predicted ? m.predicted.toFixed(1) : '-') + '</td><td>' + (m.predicted ? (100 * (m.peak / m.predicted - 1)).toFixed(2) + '%' : '-') + '</td><td>' + (20 * Math.log10(m.amp)).toFixed(0) + ' dB</td></tr>').join('');
+  $('rModes').innerHTML = r.residuals.map((m) => '<tr><td style="color:' + (m.isBreathing ? C.blue : C.muted) + '">(' + m.mode.join(',') + ')</td><td>' + m.peak.toFixed(1) + '</td><td>' + (m.predicted ? m.predicted.toFixed(1) : '-') + '</td><td>' + (m.predicted ? (100 * (m.peak / m.predicted - 1)).toFixed(2) + '%' : '-') + '</td><td>' + (20 * Math.log10(m.amp)).toFixed(0) + ' dB</td><td>' + (Number.isFinite(m.tau_ms) ? Math.round(m.tau_ms) + ' ms' + (m.fastDecay ? ' (fast)' : '') : '-') + '</td></tr>').join('');
   const fl = [...(r.quality === 'GOOD' ? ['<li class="ok">Mode lock good: ' + r.best.matched.length + ' peaks explained by one membrane.</li>'] : []),
     ...r.flags.map((f) => '<li class="' + (/POOR|NO PEAK|weak|bench/i.test(f) ? 'bad' : '') + '">' + f + '</li>')];
   if (A.alphaState === 'flag') fl.push('<li class="warn">alpha = ' + A.alpha.toFixed(2) + ': ' + A.alphaMsg + '.</li>');
@@ -642,10 +825,18 @@ function drawCompareBalance() {
   let xmax = 0.35, ymax = 0.45;
   for (const set of sets) for (const [x, y] of zonePolygon(set)) { xmax = Math.max(xmax, x); ymax = Math.max(ymax, y); }
   for (const e of entries) { xmax = Math.max(xmax, e.T_long_N_per_mm || 0); ymax = Math.max(ymax, e.T_short_N_per_mm || 0); }
-  xmax *= 1.18; ymax *= 1.18;
+  const needX = xmax * 1.18, needY = ymax * 1.18;
   const x0 = 44, x1 = w - 14, y0 = 28, y1 = h - 32;
-  const fx = (v) => x0 + (x1 - x0) * v / xmax, fy = (v) => y1 - (y1 - y0) * v / ymax;
-  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax };
+  const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
+  const pxPerN = Math.min(pw / needX, ph / needY);
+  xmax = pw / pxPerN; ymax = ph / pxPerN;
+  const fx = (v) => x0 + v * pxPerN, fy = (v) => y1 - v * pxPerN;
+  const cmpPts = entries.map((e) => ({
+    label: e.printer_name + (e.film_cycles != null ? ' (' + e.film_cycles.toLocaleString() + ' cycles)' : ''),
+    Tl: e.T_long_N_per_mm, Ts: e.T_short_N_per_mm, alpha: e.alpha, T0: e.T0_N_per_mm,
+    x: fx(e.T_long_N_per_mm), y: fy(e.T_short_N_per_mm), source: e.source_type
+  }));
+  window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax, pxPerN, points: cmpPts };
   axes(g, x0, y0, x1, y1, niceTicks(0, xmax, 5), niceTicks(0, ymax, 5), fx, fy, 'T_long (N/mm)', 'T_short (N/mm)');
   g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
   g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
@@ -826,8 +1017,13 @@ function currentShareDraft() {
   if (!picked.printerId || !picked.printerName) return { ok: false, blockers: ['Enter the printer name.'], entry: null, outlier: null };
   const fit = core.dataFitQuality(r);
   const A = assessment(r);
+  const rawCyc = $('subCycles') ? $('subCycles').value.trim() : '0';
+  const filmCycles = rawCyc === '' ? NaN : Number(rawCyc);
+  if (!Number.isInteger(filmCycles) || filmCycles < 0 || filmCycles > 10000000) {
+    return { ok: false, blockers: ['Enter film peel/layer cycles (0 for a new film).'], entry: null, outlier: null };
+  }
   const entry = community.buildEntry({
-    result: r, fit, assessment: A, printerId: picked.printerId, printerName: picked.printerName, sourceType: source,
+    result: r, fit, assessment: A, printerId: picked.printerId, printerName: picked.printerName, sourceType: source, filmCycles,
     filmMaterial: st.film.name, thicknessMm: st.p.thickness_mm, wallMm: st.p.wall_mm, rho: st.p.rho_film, setup: st.p.setup,
     Lx: st.p.Lx_mm, Ly: st.p.Ly_mm,
   });
@@ -877,13 +1073,37 @@ async function copyShare() {
   $('subNote').dataset.lock = '1';
   $('subNote').textContent = (copied ? 'Copied the extracted numbers.' : 'Could not copy. Use Submit on GitHub, or select the numbers from the issue text.') + extra;
 }
-function submitShare() {
+async function submitShare() {
   const draft = currentShareDraft();
   if (!draft.ok || !draft.entry) return;
+  const endpoint = community.getSubmitEndpoint();
+  const note = $('subNote'), btn = $('subGh');
+  if (endpoint) {
+    btn.disabled = true;
+    note.dataset.lock = '1';
+    note.textContent = 'Submitting measurement...';
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entry: draft.entry, body: community.submissionBody(draft.entry) }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        note.textContent = 'Submitted! Measurement logged as issue #' + data.issue_number + ' for automated validation.';
+        return;
+      }
+      note.textContent = 'Direct submit failed (' + (data.error || resp.status) + '). Opening prefilled GitHub issue instead.';
+    } catch (e) {
+      note.textContent = 'Direct submit unreachable. Opening prefilled GitHub issue instead.';
+    } finally {
+      btn.disabled = false;
+    }
+  }
   const opened = window.open(githubIssueUrl(draft.entry), '_blank', 'noopener');
   if (!opened) {
-    $('subNote').dataset.lock = '1';
-    $('subNote').textContent = 'The GitHub page did not open. Use Copy data and paste it into a new community tension issue.';
+    note.dataset.lock = '1';
+    note.textContent = 'The GitHub page did not open. Use Copy data and paste it into a new community tension issue.';
   }
 }
 
@@ -898,6 +1118,8 @@ async function init() {
   $('subPrinter').onchange = () => { st.shareTouched = true; $('subNameWrap').hidden = $('subPrinter').value !== 'custom'; refreshShare(); };
   $('subPrinterName').oninput = () => { st.shareTouched = true; refreshShare(); };
   $('subSource').onchange = () => { $('subNote').dataset.lock = ''; refreshShare(); };
+  if ($('subCycles')) $('subCycles').oninput = () => { $('subNote').dataset.lock = ''; refreshShare(); };
+  attachChartTooltips();
   $('subGh').onclick = submitShare;
   $('subCopy').onclick = copyShare;
   for (const id of ['commFactory', 'commUser']) $(id).onchange = () => drawAll();
@@ -931,3 +1153,109 @@ async function init() {
   document.body.dataset.ready = '1';
 }
 init().catch((e) => { console.error(e); setStatus('Startup failed: ' + e.message, true); });
+
+// ------------------------------------------------------------ interactive hover / tap coordinate tooltips
+function formatChartTooltip(canvasId, cx, cy) {
+  const plots = window.__ftt.plots || {};
+  if (canvasId === 'spectroCv') {
+    const P = plots.spectro;
+    if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    const t = P.tMin + (P.tMax - P.tMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
+    const f = P.fMin + (P.fMax - P.fMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
+    if (P.spec) {
+      const sg = P.spec;
+      const ti = Math.max(0, Math.min(sg.nTimes - 1, Math.round((t - P.tMin) / Math.max(1, P.tMax - P.tMin) * (sg.nTimes - 1))));
+      const fi = Math.max(0, Math.min(sg.nFreqs - 1, Math.round((f - P.fMin) / Math.max(1, P.fMax - P.fMin) * (sg.nFreqs - 1))));
+      const db = sg.dbGrid[ti * sg.nFreqs + fi];
+      const zone = t < sg.skipMs ? ' (impact skip)' : ' (ring-down)';
+      return 'Time: ' + Math.round(t) + ' ms' + zone + '\nFreq: ' + f.toFixed(1) + ' Hz\nLevel: ' + db.toFixed(1) + ' dB';
+    }
+    return 'Time: ' + Math.round(t) + ' ms\nFreq: ' + f.toFixed(1) + ' Hz\nPreview';
+  }
+  if (canvasId === 'specCv') {
+    const P = plots.spectrum;
+    if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    if (P.points && P.points.length) {
+      let best = null, bd = 16;
+      for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
+      if (best) {
+        const tau = Number.isFinite(best.tau_ms) ? ' | decay ' + Math.round(best.tau_ms) + ' ms' : '';
+        return 'Mode ' + best.mode + '\nFreq: ' + best.f.toFixed(1) + ' Hz\nLevel: ' + best.db.toFixed(1) + ' dB' + tau;
+      }
+    }
+    const f = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
+    let db = P.yMax + (P.yMin - P.yMax) * (cy - P.y0) / Math.max(1, P.y1 - P.y0);
+    if (P.spec && P.spec.db && P.spec.df > 0) {
+      const idx = Math.max(0, Math.min(P.spec.db.length - 1, Math.round((f - P.spec.f0) / P.spec.df)));
+      db = P.spec.db[idx];
+    }
+    return 'Freq: ' + f.toFixed(1) + ' Hz\nLevel: ' + db.toFixed(1) + ' dB';
+  }
+  if (canvasId === 'crossCv') {
+    const P = plots.balance;
+    if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    if (P.points && P.points.length) {
+      let best = null, bd = 16;
+      for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
+      if (best) {
+        return best.label + '\nT_long: ' + best.Tl.toFixed(3) + ' N/mm\nT_short: ' + best.Ts.toFixed(3) + ' N/mm\nalpha: ' + best.alpha.toFixed(2) + ' | T0: ' + best.T0.toFixed(3) + ' N/mm';
+      }
+    }
+    const Tl = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
+    const Ts = P.yMin + (P.yMax - P.yMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
+    const a = Ts > 1e-4 ? Tl / Ts : 0;
+    return 'T_long: ' + Tl.toFixed(3) + ' N/mm\nT_short: ' + Ts.toFixed(3) + ' N/mm\nalpha: ' + a.toFixed(2);
+  }
+  if (canvasId === 'calCv') {
+    const P = plots.strength;
+    if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    const T = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
+    const f = P.yMin + (P.yMax - P.yMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
+    const axisName = st.p.kind === 'tilting' ? 'T_short' : 'T0';
+    return axisName + ': ' + T.toFixed(3) + ' N/mm\nf(1,1): ' + f.toFixed(1) + ' Hz';
+  }
+  return null;
+}
+
+function attachChartTooltips() {
+  const tip = $('chartTip');
+  if (!tip) return;
+  const showAt = (cv, clientX, clientY, cx, cy) => {
+    const txt = formatChartTooltip(cv.id, cx, cy);
+    if (!txt) { tip.hidden = true; return; }
+    tip.textContent = txt;
+    tip.hidden = false;
+    const pad = 12, tw = tip.offsetWidth || 160, th = tip.offsetHeight || 56;
+    let left = clientX + pad, top = clientY - th - pad;
+    if (left + tw > window.innerWidth - 8) left = Math.max(8, clientX - tw - pad);
+    if (top < 8) top = Math.min(window.innerHeight - th - 8, clientY + pad);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  };
+  for (const id of ['spectroCv', 'specCv', 'crossCv', 'calCv']) {
+    const cv = $(id);
+    if (!cv) continue;
+    cv.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType === 'touch') return;
+      const r = cv.getBoundingClientRect();
+      showAt(cv, ev.clientX, ev.clientY, ev.clientX - r.left, ev.clientY - r.top);
+    });
+    cv.addEventListener('pointerdown', (ev) => {
+      const r = cv.getBoundingClientRect();
+      showAt(cv, ev.clientX, ev.clientY, ev.clientX - r.left, ev.clientY - r.top);
+    });
+    cv.addEventListener('pointerleave', () => { tip.hidden = true; });
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    if (!['spectroCv', 'specCv', 'crossCv', 'calCv'].includes(ev.target?.id)) tip.hidden = true;
+  });
+  window.__ftt.showTooltipAt = (canvasId, relX, relY) => {
+    const cv = $(canvasId);
+    if (!cv) return false;
+    const r = cv.getBoundingClientRect();
+    const cx = relX * r.width, cy = relY * r.height;
+    showAt(cv, r.left + cx, r.top + cy, cx, cy);
+    return !tip.hidden;
+  };
+  window.__ftt.hideTooltip = () => { tip.hidden = true; };
+}
