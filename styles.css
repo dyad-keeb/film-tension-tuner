@@ -244,6 +244,9 @@ body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 .comm-check input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
 .comm-check i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .comm-key{margin:12px 0 0;font-size:12px;color:var(--muted)}
+.cycle-fade{display:inline-flex;align-items:center;gap:8px;margin-left:6px;white-space:nowrap;vertical-align:middle}
+.cycle-fade span{display:inline-flex;align-items:center;gap:3px}
+.cycle-fade i{width:7px;height:7px;border-radius:50%;background:#6e6e73;display:inline-block;flex:none}
 .share{display:grid;gap:8px}
 .share .sel{flex-direction:column;align-items:stretch;gap:4px;color:var(--muted)}
 .share select,.share input[type=text]{width:100%}

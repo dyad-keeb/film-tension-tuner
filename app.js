@@ -12,7 +12,8 @@ const ZONES = ['Center', 'Near long edge', 'Near short edge'];
 const DEFAULT_PRINTER_ID = { tilting: 's4u', nontilting: 's4' };
 const st = { printer: PRINTERS[0], film: FILMS[0], p: {}, tab: 'measure', result: null, targetT0: 1.0,
   style: 'tap', modeOn: { '1,1': true, '3,1': true, '5,1': true }, predicted: [], cal: null, edited: false, recording: false, advice: null,
-  communityEntries: [], communityPreview: null, shareTouched: false, communityOff: new Set(), communityCatalogKey: '', curveK: new Map() };
+  communityEntries: [], communityPreview: null, shareTouched: false, communityOff: new Set(), communityCatalogKey: '', curveK: new Map(),
+  communityHover: null };
 const synth = new ToneSynth();
 let rec = null, meterHist = [];
 window.__ftt = { specLabels: [], alphaLabel: null, chartText: [], plots: {} };   // label boxes for automated visual checks
@@ -895,8 +896,9 @@ function drawCompareBalance() {
   xmax = pw / pxPerN; ymax = ph / pxPerN;
   const fx = (v) => x0 + v * pxPerN, fy = (v) => y1 - v * pxPerN;
   const cmpPts = entries.map((e) => ({
-    label: e.printer_name + (e.film_cycles != null ? ' (' + e.film_cycles.toLocaleString() + ' cycles)' : ''),
+    label: e.printer_name,
     Tl: e.T_long_N_per_mm, Ts: e.T_short_N_per_mm, alpha: e.alpha, T0: e.T0_N_per_mm,
+    cycles: filmCycleCount(e),
     x: fx(e.T_long_N_per_mm), y: fy(e.T_short_N_per_mm), source: e.source_type
   }));
   window.__ftt.plots.balance = { x0, x1, y0, y1, w, h, xMin: 0, yMin: 0, xMax: xmax, yMax: ymax, pxPerN, points: cmpPts };
@@ -981,6 +983,22 @@ function drawCommunityCurves(g, fx, fy, Tmax, fmaxv, x0, y0, x1, y1) {
   g.restore();
   return samples;
 }
+function filmCycleCount(entry) {
+  const n = entry && (entry.film_cycles ?? entry.cycles);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+}
+function filmCycleOpacity(cycles) {
+  return Math.max(0.10, Math.min(1.0, 1.0 - (filmCycleCount({ film_cycles: cycles }) / 100000)));
+}
+function communityPointAt(plot, cx, cy, maxDist = 16) {
+  let best = null, bd = maxDist;
+  for (const p of window.__ftt.communityPoints || []) {
+    if (p.plot !== plot) continue;
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
 function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
   const pts = [];
   if (st.tab !== 'community') return () => false;
@@ -993,13 +1011,20 @@ function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
     if (!(x >= 0 && y >= 0 && x <= xmax * 1.001 && y <= ymax * 1.001)) continue;
     const px = fx(x), py = fy(y), color = community.printerColor(e.printer_id, ids);
     const filled = e.source_type === 'factory', outlier = e.status === 'outlier';
-    const rec = { plot, id: e.id, printerId: e.printer_id, printerName: e.printer_name, source: e.source_type, status: e.status, filled, outlier, color, x: px, y: py };
+    const cycles = filmCycleCount(e), opacity = filmCycleOpacity(cycles);
+    const hovered = !!(st.communityHover && st.communityHover.plot === plot && st.communityHover.id === e.id);
+    const rec = { plot, id: e.id, printerId: e.printer_id, printerName: e.printer_name, source: e.source_type, status: e.status, filled, outlier, color, cycles, opacity, x: px, y: py, T0: e.T0_N_per_mm, Tl: e.T_long_N_per_mm, Ts: e.T_short_N_per_mm, f11: e.modes_hz && e.modes_hz['1,1'] };
     pts.push(rec);
     window.__ftt.communityPoints.push(rec);
     const radius = outlier ? 3.2 : 5;
     g.save();
-    g.globalAlpha = outlier ? 0.38 : 1;
-    g.lineWidth = 1.6;
+    g.globalAlpha = hovered ? 1 : Math.max(0.10, outlier ? opacity * 0.38 : opacity);
+    g.lineWidth = hovered ? 2.1 : 1.6;
+    if (hovered) {
+      g.beginPath(); g.arc(px, py, radius + 3.4, 0, Math.PI * 2);
+      g.strokeStyle = color; g.globalAlpha = 0.9; g.stroke();
+      g.globalAlpha = 1;
+    }
     g.beginPath();
     g.arc(px, py, radius, 0, Math.PI * 2);
     if (filled) { g.fillStyle = color; g.fill(); g.strokeStyle = '#fff'; g.stroke(); }
@@ -1267,7 +1292,8 @@ function formatChartTooltip(canvasId, cx, cy) {
       let best = null, bd = 16;
       for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
       if (best) {
-        return best.label + '\nT_long: ' + best.Tl.toFixed(3) + ' N/mm\nT_short: ' + best.Ts.toFixed(3) + ' N/mm\nalpha: ' + best.alpha.toFixed(2) + ' | T0: ' + best.T0.toFixed(3) + ' N/mm';
+        const cycleLine = st.tab === 'community' ? '\nCycles: ' + filmCycleCount(best).toLocaleString() : '';
+        return best.label + cycleLine + '\nT_long: ' + best.Tl.toFixed(3) + ' N/mm\nT_short: ' + best.Ts.toFixed(3) + ' N/mm\nalpha: ' + best.alpha.toFixed(2) + ' | T0: ' + best.T0.toFixed(3) + ' N/mm';
       }
     }
     if (P.relax) {
@@ -1285,6 +1311,12 @@ function formatChartTooltip(canvasId, cx, cy) {
   if (canvasId === 'calCv') {
     const P = plots.strength;
     if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    if (st.tab === 'community') {
+      const hit = communityPointAt('strength', cx, cy);
+      if (hit) {
+        return hit.printerName + '\nCycles: ' + filmCycleCount(hit).toLocaleString() + '\nT0: ' + Number(hit.T0).toFixed(3) + ' N/mm\nf(1,1): ' + Number(hit.f11).toFixed(1) + ' Hz';
+      }
+    }
     const T = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
     const f = P.yMin + (P.yMax - P.yMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
     const axisName = st.p.kind === 'tilting' ? 'T_short' : 'T0';
@@ -1314,13 +1346,17 @@ function attachChartTooltips() {
     cv.addEventListener('pointermove', (ev) => {
       if (ev.pointerType === 'touch') return;
       const r = cv.getBoundingClientRect();
-      showAt(cv, ev.clientX, ev.clientY, ev.clientX - r.left, ev.clientY - r.top);
+      const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+      updateCommunityHover(cv.id, cx, cy);
+      showAt(cv, ev.clientX, ev.clientY, cx, cy);
     });
     cv.addEventListener('pointerdown', (ev) => {
       const r = cv.getBoundingClientRect();
-      showAt(cv, ev.clientX, ev.clientY, ev.clientX - r.left, ev.clientY - r.top);
+      const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+      updateCommunityHover(cv.id, cx, cy);
+      showAt(cv, ev.clientX, ev.clientY, cx, cy);
     });
-    cv.addEventListener('pointerleave', () => { tip.hidden = true; });
+    cv.addEventListener('pointerleave', () => { tip.hidden = true; updateCommunityHover(cv.id, -1, -1); });
   }
   document.addEventListener('pointerdown', (ev) => {
     if (!['spectroCv', 'specCv', 'crossCv', 'calCv'].includes(ev.target?.id)) tip.hidden = true;
@@ -1334,4 +1370,17 @@ function attachChartTooltips() {
     return !tip.hidden;
   };
   window.__ftt.hideTooltip = () => { tip.hidden = true; };
+}
+function updateCommunityHover(canvasId, cx, cy) {
+  if (st.tab !== 'community' || (canvasId !== 'crossCv' && canvasId !== 'calCv')) {
+    if (st.communityHover) { st.communityHover = null; drawAll(); }
+    return;
+  }
+  const plot = canvasId === 'crossCv' ? 'balance' : 'strength';
+  const hit = communityPointAt(plot, cx, cy);
+  const next = hit ? { plot, id: hit.id } : null;
+  const prev = st.communityHover;
+  if ((prev && prev.id) === (next && next.id) && (prev && prev.plot) === (next && next.plot)) return;
+  st.communityHover = next;
+  drawAll();
 }

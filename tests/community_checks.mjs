@@ -269,7 +269,7 @@ export async function communityPageChecks(page, { fail, ok }) {
       privacy: document.getElementById('sharePrivacy').textContent,
       fitName: document.querySelector('#results .ro-row:nth-child(5) .ro-name').textContent,
       tensionName: document.querySelector('#results .ro-row:nth-child(6) .ro-name').textContent,
-      points: points.map((p) => ({ plot: p.plot, id: p.id, filled: p.filled, color: p.color, outlier: p.outlier, printerId: p.printerId })),
+      points: points.map((p) => ({ plot: p.plot, id: p.id, filled: p.filled, color: p.color, outlier: p.outlier, printerId: p.printerId, cycles: p.cycles, opacity: p.opacity })),
     };
   });
   let ui = await read();
@@ -307,7 +307,9 @@ export async function communityPageChecks(page, { fail, ok }) {
   if (!ui.filmBoxes.every(Boolean)) fail('film filters are not checkboxes');
   if (!chip || chip.on !== 'true' || !/Formlabs Form Studio 1/.test(chip.name)) fail('printer toggle is ' + JSON.stringify(ui.chips));
   else if (!/Filled marks are factory-installed/.test(ui.legend)) fail('legend key: ' + ui.legend);
+  else if (!/New/.test(ui.legend) || !/50k/.test(ui.legend) || !/90k\+ cycles/.test(ui.legend)) fail('cycle fade cue is missing: ' + ui.legend);
   else ok('legend toggles each printer with its own color');
+  if (balance[0] && (balance[0].cycles !== 0 || balance[0].opacity !== 1)) fail('new factory film opacity is ' + JSON.stringify(balance[0]));
   const curve = ui.curves.find((c) => c.printerId === 'form-studio-1');
   const onCurve = curve && Math.abs(curve.k * Math.sqrt(0.189) - 115.4) / 115.4;
   if (!curve || curve.L_long_mm !== 202 || curve.L_short_mm !== 130 || !(onCurve < 0.03)) fail('Form Studio strength curve is ' + JSON.stringify(curve));
