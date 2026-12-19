@@ -7,7 +7,7 @@ import { TARGET_BANDS } from '../presets.js';
 import { ANISO_WINDOWS } from '../physics_core.js';
 
 function roundTrip(core) {
-  const modes = core.predictModes({ Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.70, aniso: 1, nout: 12 });
+  const modes = core.predictModes({ Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52, aniso: 1, nout: 12 });
   const pcm = core.synthTaps(modes, { sampleRate: 48000, tapTimes: [0.8, 2.0, 3.2, 4.4, 5.6, 6.8, 8.0, 9.2, 10.4], duration: 12, Q: 90, noise: 2e-5, seed: 3 });
   let peak = 0;
   for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
@@ -46,13 +46,13 @@ function baseEntry(over = {}) {
 export async function communityChecks({ fail, ok, root, core }) {
   const table = JSON.parse(fs.readFileSync(path.join(root, 'air_table.json'), 'utf8'));
   core.setAirTable(table);
-  if (TARGET_BANDS.tilting.lo !== 0.50 || TARGET_BANDS.tilting.hi !== 0.90 || TARGET_BANDS.tilting.nominal !== 0.70) fail('tilting target band changed');
+  if (TARGET_BANDS.tilting.lo !== 0.40 || TARGET_BANDS.tilting.hi !== 0.65 || TARGET_BANDS.tilting.nominal !== 0.52) fail('tilting target band is not 0.40-0.65 N/mm, nominal 0.52');
   if (TARGET_BANDS.nontilting.lo !== 0.17 || TARGET_BANDS.nontilting.hi !== 0.27 || TARGET_BANDS.nontilting.nominal !== 0.22) fail('non-tilting target band changed');
   if (TARGET_BANDS.tilting.alphaNominal !== 0.8 || TARGET_BANDS.nontilting.alphaNominal !== 0.38) fail('nominal alpha changed');
-  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.6, 1.05])) fail('tilting alpha window changed');
-  if (ANISO_WINDOWS.tilting.flagLo !== 0.5 || ANISO_WINDOWS.tilting.flagHi !== 1.15) fail('tilting alpha flag limits changed');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.6, 1.2])) fail('tilting alpha window is not 0.60-1.20');
+  if (ANISO_WINDOWS.tilting.flagLo !== 0.5 || ANISO_WINDOWS.tilting.flagHi !== 1.3) fail('tilting alpha flag limits changed');
   if (JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.25, 0.55])) fail('non-tilting alpha window changed');
-  else ok('target tension bands are unchanged');
+  else ok('target tension bands match tilting 0.40-0.65 and non-tilting 0.17-0.27');
 
   const doc = JSON.parse(fs.readFileSync(path.join(root, 'community_dataset.json'), 'utf8'));
   const fileCheck = community.validateDataset(doc);
@@ -78,26 +78,28 @@ export async function communityChecks({ fail, ok, root, core }) {
   const fitOf = (r) => core.dataFitQuality(r);
   const live = roundTrip(core);
   const liveFit = fitOf(live);
-  const liveAssess = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: live.T0_N_per_mm, Tx: live.Tx_N_per_mm, Ty: live.Ty_N_per_mm, band: [0.50, 0.90], band90: live.band90_N_per_mm });
+  const liveAssess = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: live.T0_N_per_mm, Tx: live.Tx_N_per_mm, Ty: live.Ty_N_per_mm, band: [0.40, 0.65], band90: live.band90_N_per_mm });
   if (liveFit.label !== 'Excellent') fail('synthetic taps data fit quality is ' + liveFit.label + ' ' + JSON.stringify(liveFit));
   else ok('clean taps are Excellent data fit quality');
   if (core.tensionQuality(liveAssess).label !== 'On target') fail('in-band tilting tension is ' + core.tensionQuality(liveAssess).label);
   else ok('in-band tilting tension is On target while data fit stays Excellent');
 
-  const slack = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.30, Tx: 0.30, Ty: 0.30, band: [0.50, 0.90] });
+  const slack = core.vatAssessment({ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.30, Tx: 0.30, Ty: 0.30, band: [0.40, 0.65] });
   if (core.tensionQuality(slack).label !== 'Too slack') fail('slack tension classified as ' + core.tensionQuality(slack).label);
   else if (fitOf(live).label !== 'Excellent') fail('tension class changed the data fit label');
   else ok('too-slack tension does not change data fit quality');
 
   const cases = [
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.47, Tx: 0.47, Ty: 0.47, band: [0.50, 0.90] }, 'A little slack'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.93, Tx: 0.93, Ty: 0.93, band: [0.50, 0.90] }, 'A little tight'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.50, 0.90] }, 'Too tight'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.385, Ty: 0.70, band: [0.50, 0.90] }, 'Nearly on target'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.315, Ty: 0.70, band: [0.50, 0.90] }, 'Unbalanced'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.38, Tx: 0.38, Ty: 0.38, band: [0.40, 0.65] }, 'A little slack'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.67, Tx: 0.67, Ty: 0.67, band: [0.40, 0.65] }, 'A little tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 1.4, Tx: 1.4, Ty: 1.4, band: [0.40, 0.65] }, 'Too tight'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.52, Tx: 0.286, Ty: 0.52, band: [0.40, 0.65] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.52, Tx: 0.234, Ty: 0.52, band: [0.40, 0.65] }, 'Unbalanced'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.52, Tx: 0.598, Ty: 0.52, band: [0.40, 0.65] }, 'On target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.52, Tx: 0.608, Ty: 0.52, band: [0.40, 0.65] }, 'On target'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.189, Tx: 0.117, Ty: 0.306, band: [0.17, 0.27] }, 'On target'],
     [{ kind: 'nontilting', Lx_mm: 240, Ly_mm: 150, T0: 0.1, Tx: 0.062, Ty: 0.162, band: [0.17, 0.27] }, 'Too slack'],
-    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.70, Tx: 0.70, Ty: 0.70, band: [0.50, 0.90], band90: [0.45, 0.95] }, 'Nearly on target'],
+    [{ kind: 'tilting', Lx_mm: 240, Ly_mm: 150, T0: 0.52, Tx: 0.52, Ty: 0.52, band: [0.40, 0.65], band90: [0.38, 0.67] }, 'Nearly on target'],
   ];
   let classOk = true;
   for (const [input, label] of cases) {

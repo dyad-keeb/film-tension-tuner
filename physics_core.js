@@ -446,11 +446,11 @@ export function verdict(T0, band90, target) {
 /** Vat-type tension + anisotropy assessment. alpha = T_long / T_short.
  *  Lx is the long side in every preset; if the user swaps them, long/short follow the longer side.
  *  kind 'tilting': primary band is on T_short; 'nontilting': primary band is on mean T0.
- *  band: [lo, hi] N/mm (defaults 0.50-0.90 tilting, 0.15-0.35 non-tilting). band90: 90% band of T0 (optional). */
+ *  band: [lo, hi] N/mm (defaults 0.40-0.65 tilting, 0.17-0.27 non-tilting). band90: 90% band of T0 (optional). */
 /** Target alpha = T_long/T_short used for Match tone and pre-measurement previews. */
 export const TARGET_ALPHA = { tilting: 0.80, nontilting: 0.38 };
 /** Nominal target tension per vat kind: T_short for tilting, mean T0 for non-tilting. */
-export const NOMINAL_TENSION = { tilting: 0.70, nontilting: 0.22 };
+export const NOMINAL_TENSION = { tilting: 0.52, nontilting: 0.22 };
 export function targetAlpha(kind) { return kind === 'nontilting' ? TARGET_ALPHA.nontilting : TARGET_ALPHA.tilting; }
 /** Target tensions for a vat kind at mean T0: { alpha, T_long, T_short, Tx, Ty } (Tx along Lx). */
 export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
@@ -460,7 +460,7 @@ export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
 }
 
 export const ANISO_WINDOWS = {
-  tilting: { healthy: [0.60, 1.05], flagLo: 0.50, flagHi: 1.15,
+  tilting: { healthy: [0.60, 1.20], flagLo: 0.50, flagHi: 1.30,
     lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis tighter than the short span' },
   nontilting: { healthy: [0.25, 0.55], flagLo: 0.25, flagHi: 0.70,
     lowMsg: 'long axis too slack - sag/wrinkle risk', highMsg: 'long axis as tight as or tighter than short axis - loses progressive peel benefit' },
@@ -471,7 +471,7 @@ export function vatAssessment({ kind = 'tilting', Lx_mm, Ly_mm, T0, Tx, Ty, band
   const T_long = xLong ? Tx : Ty, T_short = xLong ? Ty : Tx;
   const alpha = T_long / T_short;
   const W = ANISO_WINDOWS[k];
-  const [lo, hi] = band ?? (k === 'tilting' ? [0.50, 0.90] : [0.17, 0.27]);
+  const [lo, hi] = band ?? (k === 'tilting' ? [0.40, 0.65] : [0.17, 0.27]);
   const primary = k === 'tilting' ? 'T_short' : 'T0';
   const value = k === 'tilting' ? T_short : T0;
   const rel = band90 && T0 > 0 ? [band90[0] / T0, band90[1] / T0] : null;
@@ -896,7 +896,7 @@ export function analyzeRecording(pcm, sampleRate, params) {
  *  non-tilting: lo <= T0 = sqrt(T_long*T_short) <= hi and alphaLo <= T_long/T_short <= alphaHi */
 export function targetRegion({ kind = 'tilting', band = null, alphaWindow = null } = {}) {
   const k = kind === 'nontilting' ? 'nontilting' : 'tilting';
-  return { kind: k, band: band ?? (k === 'tilting' ? [0.50, 0.90] : [0.17, 0.27]), alpha: alphaWindow ?? ANISO_WINDOWS[k].healthy };
+  return { kind: k, band: band ?? (k === 'tilting' ? [0.40, 0.65] : [0.17, 0.27]), alpha: alphaWindow ?? ANISO_WINDOWS[k].healthy };
 }
 function inRegion(R, Tl, Ts) {
   const E = 1e-9, a = Tl / Ts;

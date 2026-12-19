@@ -154,17 +154,17 @@ function normalize(pcm, peak = 0.4) {
   return out;
 }
 
-const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.70, aniso: 1 };
+const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52, aniso: 1 };
 const ANALYZE = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
 
 function assertTension(label, r) {
   const t0 = r.T0_N_per_mm;
   const nTaps = r.detection && r.detection.nTaps;
   if (r.error) { fail(label + ' analysis error: ' + r.error); return; }
-  if (!(t0 > 0.49 && t0 < 0.91)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 0.70 N/mm');
+  if (!(t0 > 0.40 && t0 < 0.65)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 0.52 N/mm');
   else ok(label + ' T0 ' + t0.toFixed(3) + ' N/mm, f11 ' + (r.f11_hz || 0).toFixed(1) + ' Hz, ' + nTaps + ' taps, audio ' + (r.audio && r.audio.ok ? 'clean' : 'flagged'));
   if (!(nTaps >= 3)) fail(label + ' detected ' + nTaps + ' taps');
-  if (!(r.f11_hz > 140 && r.f11_hz < 185)) fail(label + ' f11 ' + r.f11_hz);
+  if (!(r.f11_hz > 130 && r.f11_hz < 165)) fail(label + ' f11 ' + r.f11_hz);
 }
 
 async function nodeDecodeChecks(fixtures) {
@@ -312,9 +312,9 @@ function assertReadout(label, info) {
   if (info.err) { fail(label + ' status error: ' + info.status); return; }
   const t0 = parseFloat(info.t0);
   const f11 = parseFloat(info.f11);
-  if (!/N\/mm/.test(info.t0) || !(t0 > 0.55 && t0 < 1.6)) fail(label + ' readout "' + info.t0 + '" is not a valid tension');
+  if (!/N\/mm/.test(info.t0) || !(t0 > 0.40 && t0 < 0.70)) fail(label + ' readout "' + info.t0 + '" is not a valid tension');
   else ok(label + ' readout ' + info.t0 + ', f11 ' + info.f11 + ', alpha ' + info.alpha + ', ' + info.quality);
-  if (!(f11 > 150 && f11 < 250)) fail(label + ' f11 readout ' + info.f11);
+  if (!(f11 > 130 && f11 < 165)) fail(label + ' f11 readout ' + info.f11);
   const taps = +(info.status.match(/(\d+) taps/) || [])[1];
   if (!(taps >= 3)) fail(label + ' status did not report enough taps: ' + info.status);
   if (/analysed|analysing|analyse/i.test(info.status)) fail(label + ' status still uses British spelling: ' + info.status);
@@ -380,7 +380,7 @@ async function browserChecks(fixtures) {
     if (presetUi.nontilt.printer !== 's4' || presetUi.nontilt.kind !== 'nontilting' || presetUi.nontilt.badge !== 'Non-tilting vat' || presetUi.nontilt.lx !== '234' || presetUi.nontilt.lo !== '0.17') fail('non-tilting switch: ' + JSON.stringify(presetUi.nontilt));
     else ok('switching to a non-tilting vat selects Saturn 4 (s4), 234 x 143 mm');
     if (/Edited by you/.test(presetUi.nontilt.provenance)) fail('kind switch marked the new preset as edited');
-    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.lo !== '0.5' || presetUi.tilt.hi !== '0.9') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
+    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.lo !== '0.4' || presetUi.tilt.hi !== '0.65') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
     else ok('switching back to a tilting vat selects Saturn 4 Ultra 12K (s4u)');
     if (presetUi.m7.printer !== 'm7' || presetUi.m7.kind !== 'nontilting' || presetUi.m7.lx !== '238' || presetUi.m7.ly !== '146' || presetUi.m7.wall !== '45') fail('m7 preset: ' + JSON.stringify(presetUi.m7));
     else ok('Anycubic M7 / M7 Pro selects 238 x 146 mm, 45 mm walls, non-tilting');

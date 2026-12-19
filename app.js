@@ -450,8 +450,9 @@ function drawCross() {
   // keep the healthy target zone in view even when the measured point is far from it
   const zk = st.p.kind === 'nontilting' ? 'nontilting' : 'tilting', zW = core.ANISO_WINDOWS[zk], [zaLo, zaHi] = zW.healthy;
   const zLong = zk === 'tilting' ? zaHi * st.p.hi : st.p.hi * Math.sqrt(zaHi), zShort = zk === 'tilting' ? st.p.hi : st.p.hi / Math.sqrt(zaLo);
-  const needX = Math.max(Tx * 2.0, ...X.lines.filter((l) => l.Tx_int < Tx * 5).map((l) => l.Tx_int * 1.06), zLong * 1.15, 0.1);
-  const needY = Math.max(Ty * 1.85, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, 0.1);
+  const relax = tiltingRelaxation();
+  const needX = Math.max(Tx * 2.0, ...X.lines.filter((l) => l.Tx_int < Tx * 5).map((l) => l.Tx_int * 1.06), zLong * 1.15, relax ? relax.Tl * 1.15 : 0, 0.1);
+  const needY = Math.max(Ty * 1.85, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, relax ? relax.Ts * 1.15 : 0, 0.1);
   const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
   // Strict 1:1 N/mm per pixel scale so alpha = 1 is a true 45-degree diagonal
   const pxPerN = Math.min(pw / needX, ph / needY);
@@ -554,7 +555,48 @@ function drawCross() {
   g.fillStyle = 'rgba(0,113,227,.16)'; g.beginPath(); g.arc(P[0], P[1], 11, 0, 7); g.fill();
   g.fillStyle = C.blue; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(P[0], P[1], 4.5, 0, 7); g.fill(); g.stroke();
   }
+  drawRelaxationArrow(g, fx, fy, boxes, relax);
   drawBalanceTargetLabel(g, fx, fy, boxes, segs, ray, P);
+}
+function tiltingRelaxation() {
+  if (st.p.kind !== 'tilting') return null;
+  const m = measured();
+  let Tl = TARGET_BANDS.tilting.nominal, Ts = TARGET_BANDS.tilting.nominal;
+  if (m) ({ Tl, Ts } = lsTensions(m.Tx_N_per_mm, m.Ty_N_per_mm));
+  const endTl = Math.max(0, Tl - 0.04), endTs = Math.max(0, Ts - 0.11);
+  if (!(Tl > 0) || !(Ts > 0) || (endTl === Tl && endTs === Ts)) return null;
+  return { Tl, Ts, endTl, endTs };
+}
+function drawRelaxationArrow(g, fx, fy, boxes, relax) {
+  const plot = window.__ftt.plots.balance;
+  if (plot) plot.relax = null;
+  if (!relax) return;
+  const xA = fx(relax.Tl), yA = fy(relax.Ts), xB = fx(relax.endTl), yB = fy(relax.endTs);
+  const dx = xB - xA, dy = yB - yA, len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const startPad = Math.min(9, Math.max(0, len - 10));
+  g.save();
+  g.strokeStyle = 'rgba(110,110,115,.62)'; g.fillStyle = 'rgba(110,110,115,.62)';
+  g.lineWidth = 1.25; g.setLineDash([3.5, 3.2]);
+  g.beginPath(); g.moveTo(xA + ux * startPad, yA + uy * startPad); g.lineTo(xB - ux * 6, yB - uy * 6); g.stroke();
+  g.setLineDash([]);
+  g.beginPath();
+  g.moveTo(xB, yB);
+  g.lineTo(xB - ux * 7.5 - uy * 3.4, yB - uy * 7.5 + ux * 3.4);
+  g.lineTo(xB - ux * 7.5 + uy * 3.4, yB - uy * 7.5 - ux * 3.4);
+  g.closePath(); g.fill();
+  const txt = '~100k cycles';
+  g.font = '10px ' + SANS; g.fillStyle = 'rgba(110,110,115,.9)'; g.textAlign = 'right';
+  const tw = g.measureText(txt).width;
+  let lx = xB - 7, ly = yB + 13;
+  const pad = 4;
+  lx = Math.max(plot.x0 + tw + pad, Math.min(plot.x1 - pad, lx));
+  ly = Math.max(plot.y0 + 10, Math.min(plot.y1 - 4, ly));
+  haloText(g, txt, lx, ly);
+  g.restore();
+  window.__ftt.chartText.push(txt);
+  boxes.push([lx - tw - 2, ly - 10, lx + 2, ly + 3]);
+  if (plot) plot.relax = { x0: xA, y0: yA, x1: xB, y1: yB, labelX: lx, labelY: ly, labelW: tw, Tl: relax.Tl, Ts: relax.Ts, endTl: relax.endTl, endTs: relax.endTs };
 }
 // green "target" label inside the healthy zone on Tension Balance
 function healthyPolys(fx, fy) {
@@ -1215,12 +1257,25 @@ function formatChartTooltip(canvasId, cx, cy) {
   if (canvasId === 'crossCv') {
     const P = plots.balance;
     if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
+    const relaxTip = (R) => 'Early 1-vat relaxation estimate\n~100k cycles: T_long ' + R.Tl.toFixed(3) + ' to ' + R.endTl.toFixed(3) + ' N/mm\nT_short ' + R.Ts.toFixed(3) + ' to ' + R.endTs.toFixed(3) + ' N/mm';
+    if (P.relax) {
+      const R = P.relax;
+      const onLabel = cx <= R.labelX + 4 && cx >= R.labelX - (R.labelW || 64) - 4 && Math.abs(cy - R.labelY) < 10;
+      if (onLabel) return relaxTip(R);
+    }
     if (P.points && P.points.length) {
       let best = null, bd = 16;
       for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
       if (best) {
         return best.label + '\nT_long: ' + best.Tl.toFixed(3) + ' N/mm\nT_short: ' + best.Ts.toFixed(3) + ' N/mm\nalpha: ' + best.alpha.toFixed(2) + ' | T0: ' + best.T0.toFixed(3) + ' N/mm';
       }
+    }
+    if (P.relax) {
+      const R = P.relax;
+      const dx = R.x1 - R.x0, dy = R.y1 - R.y0, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((cx - R.x0) * dx + (cy - R.y0) * dy) / L2));
+      const dSeg = Math.hypot(cx - (R.x0 + t * dx), cy - (R.y0 + t * dy));
+      if (dSeg < 10) return relaxTip(R);
     }
     const Tl = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
     const Ts = P.yMin + (P.yMax - P.yMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
