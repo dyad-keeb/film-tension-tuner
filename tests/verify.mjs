@@ -8,7 +8,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as core from '../physics_core.js';
 import { decodeAudio } from '../audio_engine.js';
-import { PRINTERS } from '../presets.js';
+import { PRINTERS, TARGET_BANDS } from '../presets.js';
+import { ANISO_WINDOWS, TARGET_ALPHA } from '../physics_core.js';
 import { communityChecks, communityPageChecks } from './community_checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -95,6 +96,11 @@ function presetChecks() {
   const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   if (!/DEFAULT_PRINTER_ID\s*=\s*\{\s*tilting:\s*'s4u',\s*nontilting:\s*'s4'\s*\}/.test(appJs)) fail('kind switch defaults changed');
   else ok('kind switch defaults are s4u and s4');
+  if (TARGET_ALPHA.tilting !== 0.65 || TARGET_ALPHA.nontilting !== 0.65) fail('TARGET_ALPHA is not unified at 0.65');
+  if (TARGET_BANDS.tilting.alphaNominal !== 0.65 || TARGET_BANDS.nontilting.alphaNominal !== 0.65) fail('preset nominal alpha is not 0.65');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.35, 0.95]) || JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.35, 0.95])) fail('healthy alpha windows are not unified at 0.35-0.95');
+  if (ANISO_WINDOWS.tilting.flagLo !== 0.3 || ANISO_WINDOWS.tilting.flagHi !== 1.1 || ANISO_WINDOWS.nontilting.flagLo !== 0.3 || ANISO_WINDOWS.nontilting.flagHi !== 1.1) fail('alpha flag limits are not unified at 0.30-1.10');
+  else ok('alpha targets are unified at nominal 0.65 with healthy window 0.35-0.95');
 }
 
 function staticSource() {
@@ -154,17 +160,17 @@ function normalize(pcm, peak = 0.4) {
   return out;
 }
 
-const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52, aniso: 1 };
+const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52 * Math.sqrt(0.65), aniso: 0.65 };
 const ANALYZE = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
 
 function assertTension(label, r) {
   const t0 = r.T0_N_per_mm;
   const nTaps = r.detection && r.detection.nTaps;
   if (r.error) { fail(label + ' analysis error: ' + r.error); return; }
-  if (!(t0 > 0.40 && t0 < 0.65)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 0.52 N/mm');
+  if (!(t0 > 0.35 && t0 < 0.50)) fail(label + ' T0 ' + t0 + ' is not a valid mean tension near the 0.52 N/mm short-side nominal');
   else ok(label + ' T0 ' + t0.toFixed(3) + ' N/mm, f11 ' + (r.f11_hz || 0).toFixed(1) + ' Hz, ' + nTaps + ' taps, audio ' + (r.audio && r.audio.ok ? 'clean' : 'flagged'));
   if (!(nTaps >= 3)) fail(label + ' detected ' + nTaps + ' taps');
-  if (!(r.f11_hz > 130 && r.f11_hz < 165)) fail(label + ' f11 ' + r.f11_hz);
+  if (!(r.f11_hz > 125 && r.f11_hz < 155)) fail(label + ' f11 ' + r.f11_hz);
 }
 
 async function nodeDecodeChecks(fixtures) {
@@ -314,7 +320,7 @@ function assertReadout(label, info) {
   const f11 = parseFloat(info.f11);
   if (!/N\/mm/.test(info.t0) || !(t0 > 0.40 && t0 < 0.70)) fail(label + ' readout "' + info.t0 + '" is not a valid tension');
   else ok(label + ' readout ' + info.t0 + ', f11 ' + info.f11 + ', alpha ' + info.alpha + ', ' + info.quality);
-  if (!(f11 > 130 && f11 < 165)) fail(label + ' f11 readout ' + info.f11);
+  if (!(f11 > 125 && f11 < 155)) fail(label + ' f11 readout ' + info.f11);
   const taps = +(info.status.match(/(\d+) taps/) || [])[1];
   if (!(taps >= 3)) fail(label + ' status did not report enough taps: ' + info.status);
   if (/analysed|analysing|analyse/i.test(info.status)) fail(label + ' status still uses British spelling: ' + info.status);

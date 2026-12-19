@@ -562,7 +562,7 @@ function drawCross() {
 function tiltingRelaxation() {
   if (st.p.kind !== 'tilting') return null;
   const m = measured();
-  let Tl = TARGET_BANDS.tilting.nominal, Ts = TARGET_BANDS.tilting.nominal;
+  let Ts = TARGET_BANDS.tilting.nominal, Tl = Ts * core.TARGET_ALPHA.tilting;
   if (m) ({ Tl, Ts } = lsTensions(m.Tx_N_per_mm, m.Ty_N_per_mm));
   const endTl = Math.max(0, Tl - 0.04), endTs = Math.max(0, Ts - 0.11);
   if (!(Tl > 0) || !(Ts > 0) || (endTl === Tl && endTs === Ts)) return null;

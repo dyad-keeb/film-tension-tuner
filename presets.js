@@ -2,14 +2,14 @@
 // status: 'validated' (measured), 'approx' (estimated from published screen size +15/+20 mm), 'reference' (factory cartridge reference), or 'custom'.
 export const TARGET_BANDS = {
   tilting: {
-    lo: 0.40, hi: 0.65, nominal: 0.52, alphaNominal: 0.80,
+    lo: 0.40, hi: 0.65, nominal: 0.52, alphaNominal: 0.65,
     label: 'Tilting vat',
-    note: 'T_short 0.40-0.65 N/mm (nominal 0.52), placeholder alpha 0.60-1.20 (nominal 0.80). Unverified placeholder until fresh factory tilting-vat measurements come in.'
+    note: 'T_short 0.40-0.65 N/mm (nominal 0.52), alpha 0.35-0.95 (nominal 0.65). Unverified placeholder until fresh factory tilting-vat measurements come in.'
   },
   nontilting: {
-    lo: 0.17, hi: 0.27, nominal: 0.22, alphaNominal: 0.38,
+    lo: 0.17, hi: 0.27, nominal: 0.22, alphaNominal: 0.65,
     label: 'Non-tilting vat',
-    note: 'T0 0.17-0.27 N/mm (nominal 0.22; Form Studio 1 reference 0.189 inside), healthy alpha 0.25-0.55.'
+    note: 'T0 0.17-0.27 N/mm (nominal 0.22; Form Studio 1 reference 0.189 inside), healthy alpha 0.35-0.95 (nominal 0.65).'
   },
 };
 
