@@ -14,7 +14,10 @@ export const MAX_MODAL_RESIDUAL = 0.02;
 
 export const PRINTER_COLORS = ['#5d6d7e', '#7d6a58', '#5f7566', '#6e6278', '#8a7360', '#4e6c74', '#7a6849', '#65607a'];
 
-const REQUIRED = ['id', 'printer_id', 'printer_name', 'vat_type', 'source_type', 'film_material', 'film_thickness_mm', 'L_long_mm', 'L_short_mm', 'wall_mm', 'T0_N_per_mm', 'T_long_N_per_mm', 'T_short_N_per_mm', 'alpha', 'modes_hz', 'data_fit_quality', 'submitted_at', 'status'];
+export const DIRECT_SUBMIT_URL = '';
+export function getSubmitEndpoint() { return (typeof window !== 'undefined' && window.FTT_SUBMIT_URL) || DIRECT_SUBMIT_URL; }
+
+const REQUIRED = ['id', 'printer_id', 'printer_name', 'vat_type', 'source_type', 'film_cycles', 'film_material', 'film_thickness_mm', 'L_long_mm', 'L_short_mm', 'wall_mm', 'T0_N_per_mm', 'T_long_N_per_mm', 'T_short_N_per_mm', 'alpha', 'modes_hz', 'data_fit_quality', 'submitted_at', 'status'];
 
 /** Stable color for a printer. Pass the ids being shown so those printers get different colors. */
 export function printerColor(id, ids) {
@@ -97,6 +100,7 @@ export function schemaErrors(entry) {
   if (entry.status !== undefined && entry.status !== 'approved' && entry.status !== 'outlier' && entry.status !== 'excluded') errors.push('status must be approved, outlier, or excluded.');
   if (entry.submitted_at !== undefined && (typeof entry.submitted_at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.submitted_at))) errors.push('submitted_at must be YYYY-MM-DD.');
   if (entry.film_material !== undefined && (typeof entry.film_material !== 'string' || !entry.film_material.trim() || entry.film_material.length > 40)) errors.push('film_material must be a short name.');
+  if (entry.film_cycles !== undefined && (!num(entry.film_cycles) || entry.film_cycles < 0 || entry.film_cycles > 10000000 || !Number.isInteger(entry.film_cycles))) errors.push('film_cycles must be a whole number (0 for a new film, or estimated peel/layer count).');
   if (entry.notes !== undefined && entry.notes !== null && (typeof entry.notes !== 'string' || entry.notes.length > 600)) errors.push('notes must be a short string.');
   const fit = entry.data_fit_quality;
   if (fit !== undefined && (typeof fit !== 'object' || fit === null || Array.isArray(fit))) errors.push('data_fit_quality must be an object.');
@@ -318,7 +322,7 @@ function round(n, d) {
   return Math.round(n * p) / p;
 }
 
-export function buildEntry({ result, fit, assessment, printerId, printerName, sourceType, filmMaterial, thicknessMm, wallMm, rho, setup, Lx, Ly }) {
+export function buildEntry({ result, fit, assessment, printerId, printerName, sourceType, filmCycles = 0, filmMaterial, thicknessMm, wallMm, rho, setup, Lx, Ly }) {
   const Llong = Math.max(Lx, Ly), Lshort = Math.min(Lx, Ly);
   const modes = {};
   if (result && num(result.f11_hz)) modes['1,1'] = round(result.f11_hz, 2);
@@ -336,6 +340,7 @@ export function buildEntry({ result, fit, assessment, printerId, printerName, so
     printer_name: printerName,
     vat_type: assessment && assessment.kind === 'nontilting' ? 'nontilting' : 'tilting',
     source_type: sourceType === 'factory' ? 'factory' : 'user-adjusted',
+    film_cycles: Number.isInteger(filmCycles) && filmCycles >= 0 ? filmCycles : Math.max(0, Math.round(Number(filmCycles) || 0)),
     film_material: filmMaterial,
     film_thickness_mm: thicknessMm,
     L_long_mm: round(Llong, 2),
@@ -372,6 +377,7 @@ export function submissionBody(entry) {
     'Printer: ' + entry.printer_name,
     'Vat: ' + vat,
     'Film installation: ' + src,
+    'Film peel/layer cycles: ' + (entry.film_cycles ?? 0),
     'Data fit quality: ' + (entry.data_fit_quality && entry.data_fit_quality.label),
     'Status: ' + entry.status,
     '',

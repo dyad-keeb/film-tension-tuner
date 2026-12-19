@@ -1,0 +1,6 @@
+name = "film-tension-tuner-submit"
+main = "submit-worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+GITHUB_REPO = "dyad-keeb/film-tension-tuner"

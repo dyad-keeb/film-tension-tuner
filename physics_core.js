@@ -127,7 +127,7 @@ export function generalizedEig(K, Mm, n) {
 }
 
 /** Port of FilmModel.solve: mu kg/m^2, T mean tension sqrt(Tx*Ty) N/m, aniso = Tx/Ty (in caller's X/Y). */
-export function solveModel(M, mu, { T = 1000, aniso = 1, setup = 'vat_air', duct = 0.035, gap = null, nout = 16 } = {}) {
+export function solveModel(M, mu, { T = 1000, aniso = 1, setup = 'vat_air', duct = 0.035, gap = null, nout = 24 } = {}) {
   const an = M.swapped ? 1 / aniso : aniso;
   const ax = Math.sqrt(an), ay = 1 / ax, nm = M.nm;
   const G = addedMass(M, setup, duct);
@@ -141,17 +141,29 @@ export function solveModel(M, mu, { T = 1000, aniso = 1, setup = 'vat_air', duct
         if (gap) K[a * n + b] += GAMMA_P0 / gap * M.V[gi] * M.V[gj] / M.area;
       });
     });
-    for (const { w2, c } of generalizedEig(K, Mm, n)) {
-      let nrm = 0; for (const v of c) nrm += v * v; nrm = Math.sqrt(nrm);
-      let j = 0, vol = 0, dx = 0, dy = 0;
-      for (let a = 0; a < n; a++) {
-        if (Math.abs(c[a]) > Math.abs(c[j])) j = a;
-        const cn = c[a] / nrm; vol += cn * M.V[idx[a]]; dx += cn * M.Dx[idx[a]]; dy += cn * M.Dy[idx[a]];
-      }
+    const eigs = generalizedEig(K, Mm, n);
+    // One-to-one eigenvector-to-basis-label assignment (prevents dropped (3,1) or duplicate (1,3) on air-coupled modes)
+    const cNorm = eigs.map(({ c }) => {
+      let nrm = 0; for (const v of c) nrm += v * v; nrm = Math.sqrt(nrm) || 1;
+      const cn = new Float64Array(n); for (let a = 0; a < n; a++) cn[a] = c[a] / nrm;
+      return cn;
+    });
+    const pairs = [];
+    for (let e = 0; e < n; e++) for (let a = 0; a < n; a++) pairs.push({ e, a, w: cNorm[e][a] * cNorm[e][a] });
+    pairs.sort((p, q) => q.w - p.w);
+    const eigLabel = new Int32Array(n).fill(-1);
+    const usedBasis = new Uint8Array(n);
+    for (const p of pairs) {
+      if (eigLabel[p.e] === -1 && !usedBasis[p.a]) { eigLabel[p.e] = p.a; usedBasis[p.a] = 1; }
+    }
+    for (let e = 0; e < n; e++) {
+      const { w2 } = eigs[e], cn = cNorm[e], j = eigLabel[e] >= 0 ? eigLabel[e] : 0;
+      let vol = 0, dx = 0, dy = 0;
+      for (let a = 0; a < n; a++) { vol += cn[a] * M.V[idx[a]]; dx += cn[a] * M.Dx[idx[a]]; dy += cn[a] * M.Dy[idx[a]]; }
       let [m, nn] = M.labels[idx[j]];
       const ddx = M.swapped ? dy : dx, ddy = M.swapped ? dx : dy;
       if (M.swapped) [m, nn] = [nn, m];
-      res.push({ f: Math.sqrt(Math.max(w2, 0)) / (2 * Math.PI), label: [m, nn], purity: (c[j] / nrm) ** 2,
+      res.push({ f: Math.sqrt(Math.max(w2, 0)) / (2 * Math.PI), label: [m, nn], purity: cn[j] * cn[j],
         vol: Math.abs(vol) / Math.sqrt(M.area), dip: Math.hypot(ddx, ddy) / M.area });
     }
   }
@@ -189,14 +201,30 @@ function TfromF11(M, f11, mu, aniso, setup, duct) {
   return (f11 / s) ** 2;
 }
 
-/** Port of match_modes(): every hypothesis "peak j is mode k" fixes f11; amplitude-weighted score. */
-export function matchModes(peaks, modes, tol = 0.02, humBelow = 70.0) {
+/** Low-mode-first weight: anchors on (1,1), (2,1), (1,2), (3,1) so loud non-film vat resonances cannot grab (6,1) or (5,2). */
+function modeOrderWeight(label) {
+  const [m, n] = label;
+  const s = m + n;
+  if (m === 1 && n === 1) return 1.6;
+  if ((m === 2 && n === 1) || (m === 1 && n === 2) || (m === 3 && n === 1)) return 1.35;
+  if (s <= 6) return 0.9;
+  return 0.38;
+}
+
+/** Low-mode-first match_modes(): every hypothesis "peak j is mode k" fixes f11; weights low modes and long-ringing peaks. */
+export function matchModes(peaks, modes, tol = 0.022, humBelow = 70.0) {
   const P = peaks.filter((p) => p.f > humBelow);
   if (!P.length) return [];
-  const pf = P.map((p) => p.f); let pw = P.map((p) => 10 ** (p.db / 20)); const mx = Math.max(...pw); pw = pw.map((v) => v / mx);
+  const pf = P.map((p) => p.f);
+  let pw = P.map((p) => 10 ** (p.db / 20));
+  const mx = Math.max(...pw) || 1;
+  pw = pw.map((v) => v / mx);
+  // Down-weight fast-decaying non-film vat/cavity resonances
+  const decayW = P.map((p) => (p.fastDecay ? 0.2 : 1.0));
+  const effW = pw.map((v, i) => v * decayW[i]);
   const mf = modes.map((m) => m.f), r = mf.map((v) => v / mf[0]);
-  const order = pw.map((v, i) => i).sort((a, b) => pw[b] - pw[a]);
-  const strong = order.slice(0, 4), hyps = [];
+  const order = effW.map((v, i) => i).sort((a, b) => effW[b] - effW[a]);
+  const strong = order.slice(0, 5), hyps = [];
   for (const j of strong) for (let k = 0; k < Math.min(8, mf.length); k++) {
     const f11 = pf[j] / r[k], pred = r.map((v) => f11 * v);
     let score = 0; const matched = [], used = new Set();
@@ -204,14 +232,26 @@ export function matchModes(peaks, modes, tol = 0.02, humBelow = 70.0) {
       if (pf[q] > pred[pred.length - 1] * 1.02) continue;
       let kk = 0, best = Infinity;
       for (let i = 0; i < pred.length; i++) { const e = Math.abs(pf[q] / pred[i] - 1); if (e < best) { best = e; kk = i; } }
+      const wq = effW[q];
+      // Boost gentle quieter low-frequency peaks (e.g. (2,1) at -25 dB) so they still count meaningfully
+      const lowFloor = (pf[q] < 2.6 * f11 && !P[q].fastDecay) ? Math.max(wq, 0.14) : wq;
       if (best < tol && !used.has(kk)) {
         used.add(kk);
-        const plaus = (pw[q] > 0.2 && modes[kk].vol < 0.05) ? 0.5 : 1.0;
-        score += plaus * pw[q] * (1 - 0.5 * best / tol);
-        matched.push({ peak: pf[q], mode: [...modes[kk].label], err: best, amp: pw[q], k: kk });
-      } else score -= pw[q] * (pf[q] < 0.97 * f11 ? 1.5 : 1.0);
+        const mw = modeOrderWeight(modes[kk].label);
+        const plaus = (pw[q] > 0.35 && modes[kk].vol < 0.05) ? 0.65 : (pw[q] > 0.25 && modes[kk].vol < 0.05 && modes[kk].label[0] + modes[kk].label[1] > 4) ? 0.55 : 1.0;
+        const closeness = 1 - 0.65 * (best / tol);
+        score += plaus * mw * lowFloor * closeness;
+        matched.push({ peak: pf[q], mode: [...modes[kk].label], err: best, amp: pw[q], k: kk, fastDecay: !!P[q].fastDecay, tau_ms: P[q].tau_ms ?? null });
+      } else {
+        // Penalize skipping strong low-frequency film-band peaks (1.2x..2.35x f11)
+        const inLowBand = pf[q] > 1.2 * f11 && pf[q] < 2.35 * f11 && !P[q].fastDecay;
+        const pen = pf[q] < 0.97 * f11 ? 1.5 : inLowBand ? 1.25 : 0.7;
+        score -= lowFloor * pen;
+      }
     }
-    if (!used.has(0)) score -= 1.0;
+    if (!used.has(0)) score -= 1.2;
+    const lowCount = matched.filter((m) => m.mode[0] + m.mode[1] <= 4 && !(m.mode[0] === 1 && m.mode[1] === 1)).length;
+    if (lowCount === 0 && matched.length > 1) score -= 0.45;
     hyps.push({ f11, score, anchor: [pf[j], [...modes[k].label]], matched });
   }
   hyps.sort((a, b) => b.score - a.score);
@@ -220,12 +260,49 @@ export function matchModes(peaks, modes, tol = 0.02, humBelow = 70.0) {
   return distinct.slice(0, 4);
 }
 
-export function anisoGrid(n = 41, lo = 0.3, hi = 3.3) {
+export function anisoGrid(n = 61, lo = 0.25, hi = 3.5) {
   return Array.from({ length: n }, (_, i) => Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * i / (n - 1)));
 }
 
-/** Two-step inversion (port of analyze() after peak extraction).
- *  peaks: [{f, db, sd?, n?}] (db relative to loudest). anisoMode: 'fit' or a number (Tx/Ty). */
+/** Symmetric least-squares centroid in (Tx, Ty) across all matched mode lines (does not lock (1,1) to zero residual). */
+function fitCentroidTxTy(p, matched, TxInit, TyInit) {
+  if (!matched || matched.length < 2) return { Tx: TxInit, Ty: TyInit, usedCentroid: false };
+  let Tx = TxInit, Ty = TyInit;
+  for (let iter = 0; iter < 3; iter++) {
+    const { map, mu, Lx_m, Ly_m } = modalBeta(p, Tx, Ty);
+    let sAA = 0, sAB = 0, sBB = 0, sA1 = 0, sB1 = 0, nEq = 0;
+    for (const m of matched) {
+      const key = m.mode.join(',');
+      const mb = map.get(key);
+      if (!mb) continue;
+      const [mi, ni] = m.mode;
+      const a = (mi / Lx_m) ** 2 * 1000, b = (ni / Ly_m) ** 2 * 1000;
+      const rhs = 4 * mu * (1 + mb.beta) * m.peak * m.peak;
+      if (!(rhs > 0)) continue;
+      // Normalize each equation by rhs so residuals are fractional frequency-squared errors
+      const an = a / rhs, bn = b / rhs;
+      const w = modeOrderWeight(m.mode) * (m.fastDecay ? 0.2 : 1.0);
+      sAA += w * an * an; sAB += w * an * bn; sBB += w * bn * bn;
+      sA1 += w * an; sB1 += w * bn;
+      nEq++;
+    }
+    const det = sAA * sBB - sAB * sAB;
+    if (nEq < 2 || !(det > 1e-18 * (sAA * sBB + 1e-30))) return { Tx: TxInit, Ty: TyInit, usedCentroid: false };
+    const nTx = (sBB * sA1 - sAB * sB1) / det;
+    const nTy = (sAA * sB1 - sAB * sA1) / det;
+    if (!(nTx > 0) || !(nTy > 0) || !Number.isFinite(nTx) || !Number.isFinite(nTy)) return { Tx: TxInit, Ty: TyInit, usedCentroid: false };
+    // Guard against wild extrapolation if modes are nearly collinear
+    const ratio = nTx / nTy;
+    if (ratio < 0.1 || ratio > 10 || nTx / TxInit > 2.5 || nTx / TxInit < 0.4 || nTy / TyInit > 2.5 || nTy / TyInit < 0.4) {
+      return { Tx: TxInit, Ty: TyInit, usedCentroid: false };
+    }
+    Tx = nTx; Ty = nTy;
+  }
+  return { Tx, Ty, usedCentroid: true };
+}
+
+/** Two-step inversion with low-mode-first scoring, symmetric centroid fit, and honest competing-hypothesis detection.
+ *  peaks: [{f, db, sd?, n?, tau_ms?, fastDecay?}] (db relative to loudest). anisoMode: 'fit' or a number (Tx/Ty). */
 export function solveFromPeaks(p) {
   const { Lx, Ly, mu, duct, M, setup } = geom(p);
   const peaks = p.peaks || [], flags = [], codes = new Set();
@@ -233,53 +310,127 @@ export function solveFromPeaks(p) {
   if (nTaps !== null && nTaps < 3) { flags.push('fewer than 3 usable taps: tap-to-tap consistency not established'); codes.add('FEW_TAPS'); }
   let aniso = p.anisoMode === undefined || p.anisoMode === 'fit' || p.anisoMode === 0 ? null : +p.anisoMode;
   let modes, hyps, anisoFitted = false, scan = [];
+  const competingHypotheses = [];
   if (aniso === null) {
     let best = null;
-    for (const an of anisoGrid()) {
+    const grid = anisoGrid();
+    const candidates = [];
+    for (const an of grid) {
       const md = solveModel(M, mu, { aniso: an, setup, duct });
       const hy = matchModes(peaks, md);
       if (hy.length) {
-        const tight = hy[0].matched.reduce((s, m) => s + m.amp * (1 - m.err / 0.02), 0);
-        scan.push({ aniso: an, tight, score: hy[0].score });
-        if (!best || tight > best[0]) best = [tight, an, md, hy];
+        const h0 = hy[0];
+        const tight = h0.matched.reduce((s, m) => s + modeOrderWeight(m.mode) * Math.max(m.amp, 0.12) * (m.fastDecay ? 0.2 : 1.0) * (1 - m.err / 0.022), 0);
+        const combined = h0.score + 0.35 * tight;
+        scan.push({ aniso: an, tight, score: h0.score, combined });
+        candidates.push({ combined, score: h0.score, tight, an, md, hy });
+        if (!best || combined > best.combined) best = { combined, score: h0.score, tight, an, md, hy };
       }
     }
     if (!best) return { error: 'no match', flags, codes: ['NO_MATCH'], peaks };
-    [, aniso, modes, hyps] = best; anisoFitted = true;
-    flags.push('T_long/T_short fitted = ' + aniso.toFixed(2) + ' (from mode ratios; needs >=3 matched modes to be meaningful)');
+    aniso = best.an; modes = best.md; hyps = best.hy; anisoFitted = true;
+    // Detect distinct competing alpha local maxima (e.g. (3,1) vs (1,2) swap)
+    const bestLabelSig = best.hy[0].matched.map((m) => m.mode.join(',')).sort().join('|');
+    const bestRms = best.hy[0].matched.length ? Math.sqrt(best.hy[0].matched.reduce((s, m) => s + m.err * m.err, 0) / best.hy[0].matched.length) : 0.01;
+    const localMax = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const prev = i > 0 ? candidates[i - 1].combined : -Infinity;
+      const next = i < candidates.length - 1 ? candidates[i + 1].combined : -Infinity;
+      if (c.combined >= prev && c.combined >= next) localMax.push(c);
+    }
+    localMax.sort((a, b) => b.combined - a.combined);
+    for (const lm of localMax) {
+      if (Math.abs(lm.an / aniso - 1) < 0.12) continue;
+      if (lm.combined < 0.85 * best.combined) continue;
+      const lowM = lm.hy[0].matched.filter((m) => m.mode[0] + m.mode[1] <= 5).length;
+      if (lowM < 2) continue;
+      const lmRms = lm.hy[0].matched.length ? Math.sqrt(lm.hy[0].matched.reduce((s, m) => s + m.err * m.err, 0) / lm.hy[0].matched.length) : 1;
+      if (lmRms > Math.max(bestRms * 1.8, 0.008)) continue;
+      const sig = lm.hy[0].matched.map((m) => m.mode.join(',')).sort().join('|');
+      if (sig === bestLabelSig && Math.abs(lm.an / aniso - 1) < 0.15) continue;
+      if (competingHypotheses.every((ch) => Math.abs(lm.an / ch.alpha - 1) > 0.12)) {
+        const Tbase = TfromF11(M, lm.hy[0].f11, mu, lm.an, setup, duct) / 1000;
+        const cTx0 = Tbase * Math.sqrt(lm.an), cTy0 = Tbase / Math.sqrt(lm.an);
+        const cen = fitCentroidTxTy({ ...p, setup }, lm.hy[0].matched, cTx0, cTy0);
+        const cAlpha = cen.Tx / cen.Ty;
+        const rmsErr = lm.hy[0].matched.length ? Math.sqrt(lm.hy[0].matched.reduce((s, m) => s + m.err * m.err, 0) / lm.hy[0].matched.length) : null;
+        competingHypotheses.push({
+          alpha: cAlpha, T0_N_per_mm: Math.sqrt(cen.Tx * cen.Ty), Tx_N_per_mm: cen.Tx, Ty_N_per_mm: cen.Ty,
+          scoreRatio: lm.combined / Math.max(best.combined, 1e-9), rmsErr,
+          matched: lm.hy[0].matched.map((m) => ({ peak: m.peak, mode: m.mode, err: m.err })),
+        });
+      }
+      if (competingHypotheses.length >= 2) break;
+    }
+    // alpha flag added after centroid refinement
   } else { modes = solveModel(M, mu, { aniso, setup, duct }); hyps = matchModes(peaks, modes); }
   if (!hyps.length) return { error: 'no peaks above hum band', flags, codes: ['NO_MATCH'], peaks };
   const best = hyps[0];
   if (hyps.length > 1 && hyps[1].score > 0.8 * best.score) { flags.push('AMBIGUOUS: runner-up f11 ' + hyps[1].f11.toFixed(1) + ' Hz scores ' + Math.round(100 * hyps[1].score / Math.max(best.score, 1e-9)) + '% of best'); codes.add('AMBIGUOUS'); }
+  if (competingHypotheses.length > 0) {
+    const alt = competingHypotheses[0];
+    const xLong = !(p.Ly_mm > p.Lx_mm);
+    const altA = xLong ? alt.alpha : 1 / alt.alpha;
+    flags.push('Competing mode assignment: alpha ' + altA.toFixed(2) + ' (score ' + Math.round(100 * alt.scoreRatio) + '% of best) also fits these peaks; off-center taps help separate (3,1) and (1,2)');
+    codes.add('AMBIGUOUS_ALPHA');
+  }
   if (best.score < 1.0) { flags.push('POOR FIT (score ' + best.score.toFixed(2) + ' < 1.0): the membrane model does not explain the spectrum; check dims or re-record'); codes.add('POOR_FIT'); }
   const m11 = best.matched.find((m) => m.mode[0] === 1 && m.mode[1] === 1);
   if (!m11) { flags.push('NO PEAK AT f11: the (1,1) breathing mode is not observed; T0 is not trustworthy (vat flat on a bench/screen?)'); codes.add('NO_F11'); codes.add('BENCH_SUSPECTED'); }
   else if (m11.amp < 0.3) { flags.push('(1,1) peak is weak (' + (20 * Math.log10(m11.amp)).toFixed(0) + ' dB): typical of a vat lying flat on a bench or screen'); codes.add('BENCH_SUSPECTED'); }
-  if (best.matched.filter((m) => m.amp > 0.2).length < 2) { flags.push('fewer than 2 strong peaks matched: f11 not confirmed by a ratio'); codes.add('WEAK_CONFIRM'); }
-  const f11 = best.f11;
-  const T = {}; for (const s of ['screen', 'vat_air', 'baffled', 'bench']) T[s] = TfromF11(M, f11, mu, aniso, s, duct);
-  const baseT = T[setup] ?? TfromF11(M, f11, mu, aniso, setup, duct);
+  if (best.matched.filter((m) => m.amp > 0.15 || (m.mode[0] + m.mode[1] <= 4)).length < 2) { flags.push('fewer than 2 strong peaks matched: f11 not confirmed by a ratio'); codes.add('WEAK_CONFIRM'); }
+
+  // Initial tension from f11, then refine to symmetric least-squares centroid of all matched mode lines
+  const f11Init = best.f11;
+  const TInitMap = {}; for (const s of ['screen', 'vat_air', 'baffled', 'bench']) TInitMap[s] = TfromF11(M, f11Init, mu, aniso, s, duct);
+  const baseTInit = (TInitMap[setup] ?? TfromF11(M, f11Init, mu, aniso, setup, duct)) / 1000;
+  let Tx = baseTInit * Math.sqrt(aniso), Ty = baseTInit / Math.sqrt(aniso);
+  let usedCentroid = false;
+  if (anisoFitted && best.matched.length >= 2) {
+    const cen = fitCentroidTxTy({ ...p, setup }, best.matched, Tx, Ty);
+    Tx = cen.Tx; Ty = cen.Ty; usedCentroid = cen.usedCentroid;
+    aniso = Tx / Ty;
+  }
+  const T0 = Math.sqrt(Tx * Ty);
+  if (anisoFitted) flags.push('T_long/T_short fitted = ' + aniso.toFixed(2) + (usedCentroid ? ' (low-mode-first centroid fit)' : ' (low-mode-first ratio fit)'));
+  const baseT = T0 * 1000;
+  // Re-evaluate model modes at the exact fitted centroid (Tx, Ty)
+  const solvedModes = solveModel(M, mu, { T: baseT, aniso, setup, duct, nout: 24 });
+  const f11Model = solvedModes[0].f;
+  const f11 = m11 ? m11.peak : f11Model;
+  const T = {}; for (const s of ['screen', 'vat_air', 'baffled', 'bench']) T[s] = TfromF11(M, f11Model, mu, aniso, s, duct);
+  T[setup] = baseT;
+
   const p11 = peaks.filter((q) => Math.abs(q.f / f11 - 1) < 0.02);
   const f_sd = (p11.length && p11[0].sd !== undefined ? p11[0].sd : 0.5) / f11;
-  const nm = M.nm, G = addedMass(M, setup, duct);
+  const G = addedMass(M, setup, duct);
   const beta11 = G[0] / mu;
   const g = 1 / Lx ** 2 + 1 / Ly ** 2, dsd = (p.dim_sd_mm ?? 1.0) / 1000;
   const s_dim = Math.sqrt([Lx, Ly].reduce((s, L) => s + (2 * dsd / L ** 3 / g) ** 2, 0));
-  const s_t = (p.t_sd_rel ?? 0.04) / (1 + beta11), s_f = 2 * f_sd, s_setup = 0.5 * Math.abs(T.vat_air - T.screen) / baseT;
+  const s_t = (p.t_sd_rel ?? 0.04) / (1 + beta11), s_f = 2 * f_sd;
+  // Include baffled (held-in-air upper bound) as well as screen in setup uncertainty
+  const s_setup = 0.5 * Math.max(Math.abs(T.vat_air - T.screen), Math.abs(T.baffled - T.vat_air)) / baseT;
   const s_tot = Math.sqrt(s_dim ** 2 + s_t ** 2 + s_f ** 2 + s_setup ** 2);
-  const T0 = baseT / 1000;
-  const Ty = T0 / Math.sqrt(aniso), Tx = T0 * Math.sqrt(aniso);
-  const quality = codes.has('POOR_FIT') || codes.has('NO_F11') || codes.has('BENCH_SUSPECTED') ? 'BAD' : (codes.has('AMBIGUOUS') || codes.has('WEAK_CONFIRM') || codes.has('FEW_TAPS') ? 'CHECK' : 'GOOD');
-  if (quality === 'GOOD') codes.add('GOOD');
-  const residuals = best.matched.map((m) => {
-    const mo = modes[m.k];
-    return { ...m, predicted: mo ? f11 * mo.f / modes[0].f : null, isBreathing: mo ? mo.vol >= BREATHING_VOL : null };
+
+  // Recompute matched residuals against the centroid model (so (1,1) is not artificially 0.00%)
+  const modeByKey = new Map(solvedModes.map((mo) => [mo.label.join(','), mo]));
+  const updatedMatched = best.matched.map((m) => {
+    const mo = modeByKey.get(m.mode.join(','));
+    const pred = mo ? mo.f : f11Model * modes[m.k].f / modes[0].f;
+    const err = Math.abs(m.peak / pred - 1);
+    return { ...m, err, predicted: pred, isBreathing: mo ? mo.vol >= BREATHING_VOL : null };
   });
+  const updatedBest = { ...best, f11: f11Model, matched: updatedMatched };
+  const quality = codes.has('POOR_FIT') || codes.has('NO_F11') || codes.has('BENCH_SUSPECTED') ? 'BAD' : (codes.has('AMBIGUOUS') || codes.has('AMBIGUOUS_ALPHA') || codes.has('WEAK_CONFIRM') || codes.has('FEW_TAPS') ? 'CHECK' : 'GOOD');
+  if (quality === 'GOOD') codes.add('GOOD');
   return {
-    f11_hz: f11, T0_N_per_mm: T0, Tx_N_per_mm: Tx, Ty_N_per_mm: Ty, aniso, anisoFitted,
-    band90_N_per_mm: [T0 * (1 - 1.645 * s_tot), T0 * (1 + 1.645 * s_tot)], uncertainty_rel: { dims: s_dim, thickness: s_t, f11_scatter: s_f, setup: s_setup, total_1sigma: s_tot, beta11 },
+    f11_hz: f11, f11_model_hz: f11Model, T0_N_per_mm: T0, Tx_N_per_mm: Tx, Ty_N_per_mm: Ty, aniso, anisoFitted, usedCentroid,
+    band90_N_per_mm: [T0 * (1 - 1.645 * s_tot), T0 * (1 + 1.645 * s_tot)],
+    uncertainty_rel: { dims: s_dim, thickness: s_t, f11_scatter: s_f, setup: s_setup, total_1sigma: s_tot, beta11 },
     T0_by_setup_N_per_mm: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v / 1000])),
-    best, alternatives: hyps.slice(1), residuals, modes: loudness(modes.map((m) => ({ ...m, f: f11 * m.f / modes[0].f }))),
+    best: updatedBest, alternatives: hyps.slice(1), competingHypotheses, residuals: updatedMatched,
+    modes: loudness(solvedModes),
     quality, codes: [...codes], flags, anisoScan: scan, model: { Lx_mm: p.Lx_mm, Ly_mm: p.Ly_mm, wall_mm: duct * 1000, mu, setup, warn: M.warn },
   };
 }
@@ -295,11 +446,11 @@ export function verdict(T0, band90, target) {
 /** Vat-type tension + anisotropy assessment. alpha = T_long / T_short.
  *  Lx is the long side in every preset; if the user swaps them, long/short follow the longer side.
  *  kind 'tilting': primary band is on T_short; 'nontilting': primary band is on mean T0.
- *  band: [lo, hi] N/mm (defaults 0.50-0.90 tilting, 0.15-0.35 non-tilting). band90: 90% band of T0 (optional). */
+ *  band: [lo, hi] N/mm (defaults 0.40-0.65 tilting, 0.17-0.27 non-tilting). band90: 90% band of T0 (optional). */
 /** Target alpha = T_long/T_short used for Match tone and pre-measurement previews. */
-export const TARGET_ALPHA = { tilting: 0.80, nontilting: 0.38 };
+export const TARGET_ALPHA = { tilting: 0.75, nontilting: 0.75 };
 /** Nominal target tension per vat kind: T_short for tilting, mean T0 for non-tilting. */
-export const NOMINAL_TENSION = { tilting: 0.70, nontilting: 0.22 };
+export const NOMINAL_TENSION = { tilting: 0.52, nontilting: 0.22 };
 export function targetAlpha(kind) { return kind === 'nontilting' ? TARGET_ALPHA.nontilting : TARGET_ALPHA.tilting; }
 /** Target tensions for a vat kind at mean T0: { alpha, T_long, T_short, Tx, Ty } (Tx along Lx). */
 export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
@@ -309,10 +460,10 @@ export function targetTensions(kind, T0, Lx_mm, Ly_mm) {
 }
 
 export const ANISO_WINDOWS = {
-  tilting: { healthy: [0.60, 1.05], flagLo: 0.50, flagHi: 1.15,
+  tilting: { healthy: [0.55, 1.00], flagLo: 0.45, flagHi: 1.15,
     lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis tighter than the short span' },
-  nontilting: { healthy: [0.25, 0.55], flagLo: 0.25, flagHi: 0.70,
-    lowMsg: 'long axis too slack - sag/wrinkle risk', highMsg: 'long axis as tight as or tighter than short axis - loses progressive peel benefit' },
+  nontilting: { healthy: [0.55, 1.00], flagLo: 0.45, flagHi: 1.15,
+    lowMsg: 'long axis much slacker than the short span', highMsg: 'long axis as tight as or tighter than the short span' },
 };
 export function vatAssessment({ kind = 'tilting', Lx_mm, Ly_mm, T0, Tx, Ty, band, band90 = null }) {
   const k = kind === 'nontilting' ? 'nontilting' : 'tilting';
@@ -320,7 +471,7 @@ export function vatAssessment({ kind = 'tilting', Lx_mm, Ly_mm, T0, Tx, Ty, band
   const T_long = xLong ? Tx : Ty, T_short = xLong ? Ty : Tx;
   const alpha = T_long / T_short;
   const W = ANISO_WINDOWS[k];
-  const [lo, hi] = band ?? (k === 'tilting' ? [0.50, 0.90] : [0.17, 0.27]);
+  const [lo, hi] = band ?? (k === 'tilting' ? [0.40, 0.65] : [0.17, 0.27]);
   const primary = k === 'tilting' ? 'T_short' : 'T0';
   const value = k === 'tilting' ? T_short : T0;
   const rel = band90 && T0 > 0 ? [band90[0] / T0, band90[1] / T0] : null;
@@ -359,6 +510,7 @@ export function dataFitQuality(r) {
   if (r.quality === 'GOOD') modeConfidence += 0.15;
   if (tapRepeatability !== null && tapRepeatability >= 0.5) modeConfidence += 0.1;
   if (codes.has('AMBIGUOUS')) modeConfidence -= 0.25;
+  if (codes.has('AMBIGUOUS_ALPHA')) modeConfidence -= 0.15;
   if (codes.has('WEAK_CONFIRM')) modeConfidence -= 0.15;
   if (codes.has('FEW_TAPS')) modeConfidence -= 0.15;
   if (codes.has('BENCH_SUSPECTED') || codes.has('NO_F11') || codes.has('POOR_FIT')) modeConfidence = Math.min(modeConfidence, 0.2);
@@ -373,7 +525,7 @@ export function dataFitQuality(r) {
   if (!r.error && modeConfidence < 0.25) reasons.push('Mode identification confidence is too low.');
   const poor = !!(r.error || audioBad || r.quality === 'BAD' || residual === null || residual > 0.02 || modeConfidence < 0.25);
   let label = 'Poor';
-  if (!poor && nTaps >= 3 && residual <= 0.02 && modeConfidence >= 0.6 && snrDb !== null && snrDb >= 18 && tapRepeatability !== null && tapRepeatability >= 0.25) label = 'Excellent';
+  if (!poor && !codes.has('AMBIGUOUS_ALPHA') && nTaps >= 3 && residual <= 0.02 && modeConfidence >= 0.6 && snrDb !== null && snrDb >= 18 && tapRepeatability !== null && tapRepeatability >= 0.25) label = 'Excellent';
   else if (!poor && residual <= 0.02) label = 'Good';
   if (label === 'Poor' && !reasons.length) reasons.push('Data fit quality is Poor.');
   return { label, residual, snrDb, tapRepeatability, modeConfidence, nTaps, reasons };
@@ -496,14 +648,23 @@ export function rfftMag(x, n) {
 
 function median(a) { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : 0.5 * (s[m - 1] + s[m]); }
 
-/** Port of detect_taps(): energy-envelope onsets (5 ms hops, +18 dB over the trailing median). */
+/** Port of detect_taps(): energy-envelope onsets (5 ms hops, +18 dB over trailing median) with adaptive level floor. */
 export function detectTaps(x, sr, minGap = 0.25, riseDb = 18.0) {
   const hop = Math.floor(0.005 * sr), n = Math.floor(x.length / hop), L = new Float64Array(n);
   for (let i = 0; i < n; i++) { let s = 0; for (let k = i * hop; k < (i + 1) * hop; k++) s += x[k] * x[k]; L[i] = 20 * Math.log10(Math.sqrt(s / hop + 1e-14)); }
+  let maxEnv = -200;
+  for (let i = 0; i < n; i++) if (L[i] > maxEnv) maxEnv = L[i];
+  const noiseFloor = n ? median(Array.from(L)) : -120;
+  // Adaptive onset floor drops tiny handling clicks (e.g. -43 dB) when real taps are much louder
+  const absFloor = Math.max(noiseFloor + riseDb, maxEnv - 28, -50);
   const taps = [];
   for (let i = 20; i < n; i++) {
     const base = median(L.subarray(Math.max(0, i - 20), i - 2));
-    if (L[i] - base > riseDb && L[i] >= L[i - 1] && (!taps.length || (i * hop / sr) - taps[taps.length - 1] > minGap)) taps.push(i * hop / sr);
+    if (L[i] - base > riseDb && L[i] >= L[i - 1] && (!taps.length || (i * hop / sr) - taps[taps.length - 1] > minGap)) {
+      let pk = L[i];
+      for (let q = i; q < Math.min(n, i + 8); q++) if (L[q] > pk) pk = L[q];
+      if (pk >= absFloor) taps.push(i * hop / sr);
+    }
   }
   return { taps, envelopeDb: L, hopS: hop / sr };
 }
@@ -537,9 +698,13 @@ export function findPeaks(x, prominence, distance) {
 }
 
 export const NFFT = 1 << 19;
+export const RING_SKIP_S = 0.055; // skip first ~55 ms of finger-impact broadband thump and initial stiffening
+
 /** Port of tap_spectrum(): Hann window, 2^19 zero-padded FFT, prominent peaks (parabolic), dB rel. loudest. */
 export function tapSpectrum(x, sr, t0, t1, fmin = 40, fmax = 1500, keepDb = false) {
-  const a = Math.floor(t0 * sr), b = Math.floor(t1 * sr), len = b - a, s = new Float64Array(len);
+  const a = Math.max(0, Math.floor(t0 * sr)), b = Math.min(x.length, Math.floor(t1 * sr)), len = b - a;
+  if (len < 16) return { peaks: [], db: null, df: sr / NFFT, top: -120 };
+  const s = new Float64Array(len);
   for (let i = 0; i < len; i++) s[i] = x[a + i] * (len > 1 ? 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (len - 1)) : 1);
   const mag = rfftMag(s, NFFT), df = sr / NFFT, db = new Float64Array(mag.length);
   for (let k = 0; k < mag.length; k++) db[k] = 20 * Math.log10(mag[k] + 1e-12);
@@ -553,30 +718,115 @@ export function tapSpectrum(x, sr, t0, t1, fmin = 40, fmax = 1500, keepDb = fals
   const top = out.length ? Math.max(...out.map((q) => q[1])) : 0;
   return { peaks: out.map(([f, v]) => [f, v - top]), db: keepDb ? db : null, df, top };
 }
-/** Port of consensus_peaks(): peaks seen in >= half of the taps, averaged. */
-export function consensusPeaks(spectra, tolHz = 2.0, floorDb = -30.0) {
-  const allp = spectra.flat().filter((p) => p[1] > floorDb).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+/** Port of consensus_peaks(): peaks seen in >= half of the taps, averaged, preserving per-tap indices for drift checks. */
+export function consensusPeaks(spectra, tolHz = 2.0, floorDb = -32.0) {
+  const allp = [];
+  spectra.forEach((sp, ti) => {
+    for (const [f, v] of sp) if (v > floorDb) allp.push([f, v, ti]);
+  });
+  allp.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const groups = [];
-  for (const [f, v] of allp) { const g = groups[groups.length - 1]; if (g && f - g[g.length - 1][0] < tolHz) g.push([f, v]); else groups.push([[f, v]]); }
+  for (const item of allp) {
+    const g = groups[groups.length - 1];
+    if (g && item[0] - g[g.length - 1][0] < tolHz) g.push(item); else groups.push([item]);
+  }
   const need = Math.max(spectra.length >= 2 ? 2 : 1, Math.ceil(spectra.length / 2));
   return groups.filter((g) => g.length >= need).map((g) => {
     const fs = g.map((q) => q[0]), m = fs.reduce((s, v) => s + v, 0) / fs.length;
-    return { f: m, sd: Math.sqrt(fs.reduce((s, v) => s + (v - m) ** 2, 0) / fs.length), db: g.reduce((s, q) => s + q[1], 0) / g.length, n: g.length };
+    // Measure first-to-last tap frequency drift when peak appears across >= 4 taps
+    let driftPct = 0;
+    if (g.length >= 4) {
+      const byTap = [...g].sort((a, b) => a[2] - b[2]);
+      const k = Math.max(1, Math.floor(byTap.length / 3));
+      const fEarly = byTap.slice(0, k).reduce((s, q) => s + q[0], 0) / k;
+      const fLate = byTap.slice(-k).reduce((s, q) => s + q[0], 0) / k;
+      driftPct = 100 * (fLate - fEarly) / m;
+    }
+    return { f: m, sd: Math.sqrt(fs.reduce((s, v) => s + (v - m) ** 2, 0) / fs.length), db: g.reduce((s, q) => s + q[1], 0) / g.length, n: g.length, driftPct };
   });
 }
 
-/** Tap segmentation + per-tap spectra + consensus peaks + an averaged display spectrum (0..plotMax Hz). */
+/** Tap-aligned averaged STFT color spectrogram (time vs. frequency) for visualization and hover/tap readouts. */
+export function computeSpectrogram(pcm, sampleRate, det, opts = {}) {
+  const taps = (det && det.usedTaps && det.usedTaps.length) ? det.usedTaps : (det && det.taps ? det.taps : []);
+  if (!taps.length || !pcm || !pcm.length) return null;
+  const sr = sampleRate;
+  const tPre = opts.tPreS ?? -0.02;
+  const tPost = opts.tPostS ?? 0.48;
+  const plotMax = opts.plotMaxHz ?? 1000;
+  const skipMs = Math.round((opts.ringSkipS ?? RING_SKIP_S) * 1000);
+  // Choose FFT size ~85 ms window for crisp frequency resolution (~12 Hz)
+  const nfft = sr >= 40000 ? 4096 : 2048;
+  const winLen = Math.min(nfft, Math.max(512, Math.round(0.064 * sr)));
+  const hopS = 0.008;
+  const nTimes = Math.max(12, Math.floor((tPost - tPre) / hopS) + 1);
+  const df = sr / nfft;
+  const maxBin = Math.min((nfft >> 1), Math.ceil(plotMax / df));
+  const nFreqs = maxBin + 1;
+  const hann = new Float64Array(winLen);
+  for (let i = 0; i < winLen; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (winLen - 1));
+  const pwr = new Float64Array(nTimes * nFreqs);
+  const buf = new Float64Array(winLen);
+  let nUsed = 0;
+  for (const t0 of taps) {
+    let any = false;
+    for (let ti = 0; ti < nTimes; ti++) {
+      const tc = t0 + tPre + ti * hopS;
+      const start = Math.round(tc * sr - winLen / 2);
+      if (start + winLen <= 0 || start >= pcm.length) continue;
+      any = true;
+      for (let i = 0; i < winLen; i++) {
+        const idx = start + i;
+        buf[i] = (idx >= 0 && idx < pcm.length) ? pcm[idx] * hann[i] : 0;
+      }
+      const mag = rfftMag(buf, nfft);
+      const off = ti * nFreqs;
+      for (let fi = 0; fi < nFreqs; fi++) pwr[off + fi] += mag[fi] * mag[fi];
+    }
+    if (any) nUsed++;
+  }
+  if (!nUsed) return null;
+  let maxPwr = 0;
+  for (let i = 0; i < pwr.length; i++) { pwr[i] /= nUsed; if (pwr[i] > maxPwr) maxPwr = pwr[i]; }
+  if (!(maxPwr > 0)) return null;
+  const minDb = -55;
+  const dbGrid = new Float32Array(pwr.length);
+  for (let i = 0; i < pwr.length; i++) {
+    const db = 10 * Math.log10(pwr[i] / maxPwr + 1e-12);
+    dbGrid[i] = db < minDb ? minDb : db;
+  }
+  const times_ms = Array.from({ length: nTimes }, (_, ti) => Math.round((tPre + ti * hopS) * 1000));
+  const freqs_hz = Array.from({ length: nFreqs }, (_, fi) => fi * df);
+  return { times_ms, freqs_hz, dbGrid, nTimes, nFreqs, skipMs, maxDb: 0, minDb, nTapsUsed: nUsed, fMaxHz: plotMax };
+}
+
+/** Tap segmentation + ring-down spectra (skipping initial ~55 ms finger impact) + decay-time & drift checks. */
 export function detectTapsAndSpectrum(pcm, sampleRate, opts = {}) {
   const sr = sampleRate, x = pcm, flags = [];
   const { taps, envelopeDb, hopS } = detectTaps(x, sr);
   const plotMax = opts.plotMaxHz ?? 1200, plotBins = opts.plotBins ?? 600;
-  if (!taps.length) return { taps: [], spectra: [], peaks: [], flags: ['no taps detected'], nTaps: 0, envelopeDb, hopS, duration_s: x.length / sr };
+  const ringSkipS = opts.ringSkipS ?? RING_SKIP_S;
+  if (!taps.length) return { taps: [], spectra: [], peaks: [], flags: ['no taps detected'], nTaps: 0, envelopeDb, hopS, duration_s: x.length / sr, ringSkipMs: Math.round(ringSkipS * 1000) };
   const spectra = [], used = [], avg = new Float64Array(plotBins); let nAvg = 0;
+  const decaySamples = []; // per-tap early/late spectra for modal decay estimation
   taps.forEach((t0, i) => {
-    const t1 = Math.min(t0 + 0.6, i + 1 < taps.length ? taps[i + 1] - 0.01 : x.length / sr);
-    if (t1 - t0 < 0.15) { flags.push('tap at ' + t0.toFixed(2) + ' s too short a ring-down (<150 ms), skipped'); return; }
-    const sp = tapSpectrum(x, sr, t0 + 0.008, t1, 40, 1500, true);
+    const t1 = Math.min(t0 + 0.60, i + 1 < taps.length ? taps[i + 1] - 0.01 : x.length / sr);
+    const dur = t1 - t0;
+    if (dur < 0.15) { flags.push('tap at ' + t0.toFixed(2) + ' s too short a ring-down (<150 ms), skipped'); return; }
+    const skip = dur < 0.22 ? Math.max(0.015, dur * 0.18) : ringSkipS;
+    const sp = tapSpectrum(x, sr, t0 + skip, t1, 40, 1500, true);
     spectra.push(sp.peaks); used.push(t0);
+    // Early vs late ring-down for decay-time (Q) estimation
+    if (t1 - (t0 + skip) >= 0.24) {
+      const mid = t0 + skip + 0.16;
+      const lateEnd = Math.min(t1, mid + 0.30);
+      const spE = tapSpectrum(x, sr, t0 + skip, mid, 40, 1500, true);
+      const spL = tapSpectrum(x, sr, mid, lateEnd, 40, 1500, true);
+      const dt = 0.5 * (lateEnd - mid) + 0.5 * (mid - (t0 + skip));
+      const lenRatioDb = 20 * Math.log10((lateEnd - mid) / (mid - (t0 + skip)));
+      decaySamples.push({ spE, spL, dt, lenRatioDb });
+    }
     for (let b = 0; b < plotBins; b++) { // max-hold within each display bin, rel. tap max
       const k0 = Math.floor(b * plotMax / plotBins / sp.df), k1 = Math.floor((b + 1) * plotMax / plotBins / sp.df);
       let m = -1e9; for (let k = k0; k <= k1; k++) if (sp.db[k] > m) m = sp.db[k];
@@ -586,21 +836,59 @@ export function detectTapsAndSpectrum(pcm, sampleRate, opts = {}) {
   });
   if (spectra.length < 3) flags.push('fewer than 3 usable taps: tap-to-tap consistency not established');
   const peaks = consensusPeaks(spectra);
+  // Estimate modal decay time tau_ms and flag fast-decaying non-film vat/cavity knocks
+  if (decaySamples.length && peaks.length) {
+    for (const pk of peaks) {
+      const drops = [], taus = [];
+      for (const ds of decaySamples) {
+        const bin = Math.round(pk.f / ds.spE.df);
+        let eMax = -200, lMax = -200;
+        for (let b = Math.max(0, bin - 4); b <= Math.min(ds.spE.db.length - 1, bin + 4); b++) {
+          if (ds.spE.db[b] > eMax) eMax = ds.spE.db[b];
+          if (ds.spL.db[b] > lMax) lMax = ds.spL.db[b];
+        }
+        const dropDb = eMax - (lMax - ds.lenRatioDb);
+        drops.push(dropDb);
+        taus.push((8.686 * ds.dt / Math.max(dropDb, 0.5)) * 1000);
+      }
+      pk.dropDb = median(drops);
+      pk.tau_ms = median(taus);
+    }
+    // Reference decay from loudest low-frequency peaks (>70 Hz, top 2 strongest below 320 Hz)
+    const lowRef = peaks.filter((p) => p.f > 70 && p.f < 320 && Number.isFinite(p.tau_ms)).sort((a, b) => b.db - a.db).slice(0, 2);
+    if (lowRef.length) {
+      const refTau = median(lowRef.map((p) => p.tau_ms));
+      const refDrop = median(lowRef.map((p) => p.dropDb));
+      const fLow = lowRef[0].f;
+      for (const pk of peaks) {
+        pk.fastDecay = !!(pk.f > 1.8 * fLow && pk.tau_ms < 0.58 * refTau && pk.dropDb > refDrop + 8.5);
+      }
+    }
+  }
+  // Within-recording drift check (>0.35% on high-mode peaks >250 Hz)
+  const highDrifts = peaks.filter((p) => p.f > 250 && p.n >= 4 && Math.abs(p.driftPct || 0) > 0.35);
+  let maxDriftPct = 0;
+  for (const p of highDrifts) if (Math.abs(p.driftPct) > Math.abs(maxDriftPct)) maxDriftPct = p.driftPct;
+  if (Math.abs(maxDriftPct) > 0.35) {
+    flags.push('High-mode frequencies drifted ' + maxDriftPct.toFixed(2) + '% across taps (typical of handling or warming); fundamental f(1,1) is unaffected.');
+  }
   const spectrum = nAvg ? { f0: 0, df: plotMax / plotBins, db: Array.from(avg, (v) => v / nAvg) } : null;
   const f11sd = peaks.length ? Math.max(...peaks.map((p) => p.sd)) : null;
-  return { taps, usedTaps: used, nTaps: spectra.length, spectra, peaks, spectrum, flags, envelopeDb, hopS, duration_s: x.length / sr, maxPeakSd_hz: f11sd };
+  return { taps, usedTaps: used, nTaps: spectra.length, spectra, peaks, spectrum, flags, envelopeDb, hopS, duration_s: x.length / sr, maxPeakSd_hz: f11sd, ringSkipMs: Math.round(ringSkipS * 1000), maxDriftPct };
 }
 
-/** Full pipeline: PCM -> taps/peaks -> T0. */
+/** Full pipeline: PCM -> taps/peaks/spectrogram -> T0. */
 export function analyzeRecording(pcm, sampleRate, params) {
   const det = detectTapsAndSpectrum(pcm, sampleRate, params);
   const audio = audioQuality(pcm, sampleRate, det);
   const aflags = audio.issues.map((q) => q.text);
-  if (!det.nTaps) return { error: 'no taps detected', detection: det, flags: [...det.flags, ...aflags], codes: ['NO_TAPS', ...audio.codes], audio };
+  const spectrogram = det.nTaps ? computeSpectrogram(pcm, sampleRate, det, params) : null;
+  if (!det.nTaps) return { error: 'no taps detected', detection: det, spectrogram: null, flags: [...det.flags, ...aflags], codes: ['NO_TAPS', ...audio.codes], audio };
   const sol = solveFromPeaks({ ...params, peaks: det.peaks, nTaps: det.nTaps });
-  return { ...sol, detection: det, audio, flags: [...det.flags.filter((f) => !f.startsWith('fewer than 3')), ...(sol.flags || []), ...aflags] };
+  const allCodes = [...(sol.codes || [])];
+  if (Math.abs(det.maxDriftPct || 0) > 0.35 && !allCodes.includes('DRIFT')) allCodes.push('DRIFT');
+  return { ...sol, codes: allCodes, detection: det, spectrogram, audio, flags: [...det.flags.filter((f) => !f.startsWith('fewer than 3')), ...(sol.flags || []), ...aflags] };
 }
-
 
 // ------------------------------------------------------------ screw-adjustment guidance (deterministic)
 /** Target region in (T_long, T_short):
@@ -608,7 +896,7 @@ export function analyzeRecording(pcm, sampleRate, params) {
  *  non-tilting: lo <= T0 = sqrt(T_long*T_short) <= hi and alphaLo <= T_long/T_short <= alphaHi */
 export function targetRegion({ kind = 'tilting', band = null, alphaWindow = null } = {}) {
   const k = kind === 'nontilting' ? 'nontilting' : 'tilting';
-  return { kind: k, band: band ?? (k === 'tilting' ? [0.50, 0.90] : [0.17, 0.27]), alpha: alphaWindow ?? ANISO_WINDOWS[k].healthy };
+  return { kind: k, band: band ?? (k === 'tilting' ? [0.40, 0.65] : [0.17, 0.27]), alpha: alphaWindow ?? ANISO_WINDOWS[k].healthy };
 }
 function inRegion(R, Tl, Ts) {
   const E = 1e-9, a = Tl / Ts;
@@ -657,8 +945,12 @@ export const MIN_TAP_SPACING_S = 1.0;
 /** Audio quality metrics + flags. codes: TOO_QUIET, TOO_NOISY, CLIPPED, UNCLEAR. Clean recordings return ok: true. */
 export function audioQuality(pcm, sampleRate, det = null) {
   const x = pcm, sr = sampleRate, n = x.length;
-  let peak = 0, clip = 0;
-  for (let i = 0; i < n; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; if (v >= 0.985) clip++; }
+  let peak = 0, clip = 0, run = 0, maxClipRun = 0;
+  for (let i = 0; i < n; i++) {
+    const v = Math.abs(x[i]); if (v > peak) peak = v;
+    if (v >= 0.985) { clip++; run++; if (run > maxClipRun) maxClipRun = run; } else run = 0;
+  }
+  const clipFrac = n ? clip / n : 0;
   const d = det && det.envelopeDb ? det : detectTapsAndSpectrum(x, sr);
   const L = d.envelopeDb || [], hopS = d.hopS || 0.005;
   const floor = L.length ? median(Array.from(L)) : -120;
@@ -680,9 +972,9 @@ export function audioQuality(pcm, sampleRate, det = null) {
   const p10 = sortedL.length ? sortedL[Math.floor(0.1 * (sortedL.length - 1))] : -120;
   const crestDb = (sortedL.length ? sortedL[sortedL.length - 1] : -120) - p10;   // tap prominence over the quiet background
   if ((taps.length && snrDb < 14) || (peak >= 0.01 && crestDb < 20)) issues.push({ code: 'TOO_NOISY', text: 'Too much background noise. Record in a quiet room and re-record.' });
-  if (clip > 0) issues.push({ code: 'CLIPPED', text: 'Audio is clipping. Move the mic farther away or tap more lightly, then re-record.' });
+  if (maxClipRun >= 4 || clip >= 32 || clipFrac >= 0.0005) issues.push({ code: 'CLIPPED', text: 'Audio is clipping. Move the mic farther away or tap more lightly, then re-record.' });
   else if (taps.length && decayDb !== null && decayDb > 40) issues.push({ code: 'UNCLEAR', text: 'Taps are not ringing clearly. Hold the vat in the air, tap lightly, wait at least 1s between taps, and re-record.' });
-  return { ok: issues.length === 0, issues, codes: issues.map((q) => q.code), crestDb, peak, clipSamples: clip, noiseFloorDb: floor, tapPeakDb, snrDb, decayDb, nTaps: taps.length };
+  return { ok: issues.length === 0, issues, codes: issues.map((q) => q.code), crestDb, peak, clipSamples: clip, maxClipRun, clipFrac, noiseFloorDb: floor, tapPeakDb, snrDb, decayDb, nTaps: taps.length };
 }
 
 /** Synthesize a tap recording (sum of decaying modes) - for demos and tests. */

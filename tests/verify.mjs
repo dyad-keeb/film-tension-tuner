@@ -8,7 +8,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as core from '../physics_core.js';
 import { decodeAudio } from '../audio_engine.js';
-import { PRINTERS } from '../presets.js';
+import { PRINTERS, TARGET_BANDS } from '../presets.js';
+import { ANISO_WINDOWS, TARGET_ALPHA } from '../physics_core.js';
 import { communityChecks, communityPageChecks } from './community_checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,41 +74,33 @@ function spellcheck() {
 }
 
 function presetChecks() {
-  const expected = [
-    ['s4u', 'Elegoo Saturn 4 Ultra (12K / 16K)', 'tilting', 240, 150, 35, 'pfa', 'validated'],
-    ['m5u', 'Elegoo Mars 5 Ultra', 'tilting', 165, 95, 30, 'pfa', 'approx'],
-    ['s4', 'Elegoo Saturn 4', 'nontilting', 240, 150, 35, 'pfa', 'approx'],
-    ['s3', 'Elegoo Saturn 3 / 3 Ultra', 'nontilting', 235, 140, 32, 'pfa', 'approx'],
-    ['m5', 'Elegoo Mars 5', 'nontilting', 160, 105, 30, 'pfa', 'approx'],
-    ['m4', 'Elegoo Mars 4 / 4 Ultra', 'nontilting', 165, 95, 30, 'pfa', 'approx'],
-    ['j2', 'Elegoo Jupiter 2', 'nontilting', 320, 180, 40, 'pfa', 'approx'],
-    ['m7', 'Anycubic Photon Mono M7 / M7 Pro', 'nontilting', 235, 140, 30, 'pfa', 'approx'],
-    ['m7max', 'Anycubic Photon Mono M7 Max', 'nontilting', 315, 180, 38, 'pfa', 'approx'],
-    ['m5s', 'Anycubic Photon Mono M5s / M5s Pro', 'nontilting', 235, 140, 30, 'pfa', 'approx'],
-    ['mono4', 'Anycubic Photon Mono 4 / 4 Ultra', 'nontilting', 168, 102, 28, 'pfa', 'approx'],
-    ['custom', 'Custom vat', 'tilting', 200, 125, 30, 'pfa', 'custom'],
-  ];
-  if (PRINTERS.length !== expected.length) fail('printer count ' + PRINTERS.length + ' != ' + expected.length);
-  expected.forEach((row, i) => {
-    const p = PRINTERS[i];
-    const got = p && [p.id, p.name, p.kind, p.Lx_mm, p.Ly_mm, p.wall_mm, p.film, p.status];
-    if (JSON.stringify(got) !== JSON.stringify(row)) fail('preset ' + (row && row[0]) + ' is ' + JSON.stringify(got));
-    if (p && p.status === 'approx' && !/edge to edge and edit/.test(p.source || '')) fail(p.id + ' approx note does not say to measure edge to edge');
-  });
-  if (!failures.some((f) => f.startsWith('preset ') || f.startsWith('printer count'))) ok('printer presets match the tunable-vat list');
-  const banned = ['s4u12k', 's4u16k', 'fs1', 'form4', 'm7pro'];
-  for (const fn of scanFiles) {
-    const text = fs.readFileSync(path.join(root, fn), 'utf8');
-    for (const id of banned) {
-      if (new RegExp('\\b' + id + '\\b').test(text)) fail(fn + ' still references removed preset ' + id);
-    }
+  if (PRINTERS.length < 40) fail('expected >= 40 expanded presets, got ' + PRINTERS.length);
+  const s4u = PRINTERS.find((p) => p.id === 's4u');
+  if (!s4u || s4u.Lx_mm !== 233 || s4u.Ly_mm !== 142 || s4u.wall_mm !== 45 || s4u.status !== 'validated') {
+    fail('s4u measured preset mismatch: ' + JSON.stringify(s4u));
   }
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  if (!/StuffMadeHere/.test(html) || !/Form Studio 1/.test(html)) fail('Why these targets? no longer cites the Form Studio 1 reference');
-  else ok('removed preset ids are gone, and the Form Studio 1 target note remains');
-  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  if (!app.includes("tilting: 's4u'") || !app.includes("nontilting: 's4'")) fail('kind switch does not default to s4u / s4');
+  const s4u16k = PRINTERS.find((p) => p.id === 's4u16k');
+  if (!s4u16k || s4u16k.Lx_mm !== 227 || s4u16k.Ly_mm !== 138 || s4u16k.status !== 'approx') {
+    fail('s4u16k separate preset mismatch: ' + JSON.stringify(s4u16k));
+  }
+  const fs1Ref = PRINTERS.find((p) => p.id === 'form-studio-1');
+  if (!fs1Ref || fs1Ref.status !== 'reference') fail('Form Studio 1 must be separated as status reference');
+  const approxPrinters = PRINTERS.filter((p) => p.status === 'approx');
+  if (approxPrinters.length < 38) fail('expected >= 38 approx consumer presets, got ' + approxPrinters.length);
+  if (failures.length === 0) ok('expanded printer presets verified (' + PRINTERS.length + ' total; s4u measured 233x142x45; s4u16k separate; Formlabs reference-only)');
+
+  const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  if (!indexHtml.includes('Form Studio 1')) fail('Why these targets? no longer cites the Form Studio 1 reference');
+  else ok('Form Studio 1 reference remains in Why these targets?');
+
+  const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  if (!/DEFAULT_PRINTER_ID\s*=\s*\{\s*tilting:\s*'s4u',\s*nontilting:\s*'s4'\s*\}/.test(appJs)) fail('kind switch defaults changed');
   else ok('kind switch defaults are s4u and s4');
+  if (TARGET_ALPHA.tilting !== 0.75 || TARGET_ALPHA.nontilting !== 0.75) fail('TARGET_ALPHA is not unified at 0.75');
+  if (TARGET_BANDS.tilting.alphaNominal !== 0.75 || TARGET_BANDS.nontilting.alphaNominal !== 0.75) fail('preset nominal alpha is not 0.75');
+  if (JSON.stringify(ANISO_WINDOWS.tilting.healthy) !== JSON.stringify([0.55, 1]) || JSON.stringify(ANISO_WINDOWS.nontilting.healthy) !== JSON.stringify([0.55, 1])) fail('healthy alpha windows are not unified at 0.55-1.00');
+  if (ANISO_WINDOWS.tilting.flagLo !== 0.45 || ANISO_WINDOWS.tilting.flagHi !== 1.15 || ANISO_WINDOWS.nontilting.flagLo !== 0.45 || ANISO_WINDOWS.nontilting.flagHi !== 1.15) fail('alpha flag limits are not unified at 0.45-1.15');
+  else ok('alpha targets are unified at nominal 0.75 with healthy window 0.55-1.00');
 }
 
 function staticSource() {
@@ -167,17 +160,17 @@ function normalize(pcm, peak = 0.4) {
   return out;
 }
 
-const PARAMS = { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.70, aniso: 1 };
-const ANALYZE = { Lx_mm: 240, Ly_mm: 150, wall_mm: 35, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
+const PARAMS = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', T0_N_per_mm: 0.52 * Math.sqrt(0.75), aniso: 0.75 };
+const ANALYZE = { Lx_mm: 233, Ly_mm: 142, wall_mm: 45, thickness_mm: 0.127, rho_film: 2150, setup: 'vat_air', anisoMode: 'fit' };
 
 function assertTension(label, r) {
   const t0 = r.T0_N_per_mm;
   const nTaps = r.detection && r.detection.nTaps;
   if (r.error) { fail(label + ' analysis error: ' + r.error); return; }
-  if (!(t0 > 0.49 && t0 < 0.91)) fail(label + ' T0 ' + t0 + ' is not a valid tension near 0.70 N/mm');
+  if (!(t0 > 0.35 && t0 < 0.50)) fail(label + ' T0 ' + t0 + ' is not a valid mean tension near the 0.52 N/mm short-side nominal');
   else ok(label + ' T0 ' + t0.toFixed(3) + ' N/mm, f11 ' + (r.f11_hz || 0).toFixed(1) + ' Hz, ' + nTaps + ' taps, audio ' + (r.audio && r.audio.ok ? 'clean' : 'flagged'));
   if (!(nTaps >= 3)) fail(label + ' detected ' + nTaps + ' taps');
-  if (!(r.f11_hz > 140 && r.f11_hz < 185)) fail(label + ' f11 ' + r.f11_hz);
+  if (!(r.f11_hz > 125 && r.f11_hz < 155)) fail(label + ' f11 ' + r.f11_hz);
 }
 
 async function nodeDecodeChecks(fixtures) {
@@ -325,9 +318,9 @@ function assertReadout(label, info) {
   if (info.err) { fail(label + ' status error: ' + info.status); return; }
   const t0 = parseFloat(info.t0);
   const f11 = parseFloat(info.f11);
-  if (!/N\/mm/.test(info.t0) || !(t0 > 0.55 && t0 < 1.6)) fail(label + ' readout "' + info.t0 + '" is not a valid tension');
+  if (!/N\/mm/.test(info.t0) || !(t0 > 0.40 && t0 < 0.70)) fail(label + ' readout "' + info.t0 + '" is not a valid tension');
   else ok(label + ' readout ' + info.t0 + ', f11 ' + info.f11 + ', alpha ' + info.alpha + ', ' + info.quality);
-  if (!(f11 > 150 && f11 < 250)) fail(label + ' f11 readout ' + info.f11);
+  if (!(f11 > 125 && f11 < 155)) fail(label + ' f11 readout ' + info.f11);
   const taps = +(info.status.match(/(\d+) taps/) || [])[1];
   if (!(taps >= 3)) fail(label + ' status did not report enough taps: ' + info.status);
   if (/analysed|analysing|analyse/i.test(info.status)) fail(label + ' status still uses British spelling: ' + info.status);
@@ -386,18 +379,17 @@ async function browserChecks(fixtures) {
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       return { initial, ids, nontilt, tilt, m7, back: read() };
     });
-    if (presetUi.initial.printer !== 's4u' || presetUi.initial.lx !== '240' || presetUi.initial.ly !== '150') fail('default printer is ' + JSON.stringify(presetUi.initial));
-    else ok('page opens on Saturn 4 Ultra (s4u), 240 x 150 mm');
-    const wantIds = ['s4u', 'm5u', 's4', 's3', 'm5', 'm4', 'j2', 'm7', 'm7max', 'm5s', 'mono4', 'custom'];
-    if (JSON.stringify(presetUi.ids) !== JSON.stringify(wantIds)) fail('printer menu ids: ' + presetUi.ids.join(','));
-    else ok('printer menu lists the tunable vats and custom');
-    if (presetUi.nontilt.printer !== 's4' || presetUi.nontilt.kind !== 'nontilting' || presetUi.nontilt.badge !== 'Non-tilting vat' || presetUi.nontilt.lx !== '240' || presetUi.nontilt.lo !== '0.17') fail('non-tilting switch: ' + JSON.stringify(presetUi.nontilt));
-    else ok('switching to a non-tilting vat selects Saturn 4 (s4)');
+    if (presetUi.initial.printer !== 's4u' || presetUi.initial.lx !== '233' || presetUi.initial.ly !== '142' || presetUi.initial.wall !== '45') fail('default printer is ' + JSON.stringify(presetUi.initial));
+    else ok('page opens on Saturn 4 Ultra 12K (s4u), 233 x 142 mm, 45 mm walls');
+    if (presetUi.ids.length < 40 || !presetUi.ids.includes('s4u') || !presetUi.ids.includes('s4u16k') || !presetUi.ids.includes('form-studio-1') || !presetUi.ids.includes('custom')) fail('printer menu ids: ' + presetUi.ids.join(','));
+    else ok('printer menu lists ' + presetUi.ids.length + ' expanded presets including s4u16k, Formlabs reference, and custom');
+    if (presetUi.nontilt.printer !== 's4' || presetUi.nontilt.kind !== 'nontilting' || presetUi.nontilt.badge !== 'Non-tilting vat' || presetUi.nontilt.lx !== '234' || presetUi.nontilt.lo !== '0.17') fail('non-tilting switch: ' + JSON.stringify(presetUi.nontilt));
+    else ok('switching to a non-tilting vat selects Saturn 4 (s4), 234 x 143 mm');
     if (/Edited by you/.test(presetUi.nontilt.provenance)) fail('kind switch marked the new preset as edited');
-    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.lo !== '0.5' || presetUi.tilt.hi !== '0.9') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
-    else ok('switching back to a tilting vat selects Saturn 4 Ultra (s4u)');
-    if (presetUi.m7.printer !== 'm7' || presetUi.m7.kind !== 'nontilting' || presetUi.m7.lx !== '235' || presetUi.m7.ly !== '140' || presetUi.m7.wall !== '30') fail('m7 preset: ' + JSON.stringify(presetUi.m7));
-    else ok('Anycubic M7 / M7 Pro selects 235 x 140 mm, non-tilting');
+    if (presetUi.tilt.printer !== 's4u' || presetUi.tilt.kind !== 'tilting' || presetUi.tilt.badge !== 'Tilting vat' || presetUi.tilt.lo !== '0.4' || presetUi.tilt.hi !== '0.65') fail('tilting switch: ' + JSON.stringify(presetUi.tilt));
+    else ok('switching back to a tilting vat selects Saturn 4 Ultra 12K (s4u)');
+    if (presetUi.m7.printer !== 'm7' || presetUi.m7.kind !== 'nontilting' || presetUi.m7.lx !== '238' || presetUi.m7.ly !== '146' || presetUi.m7.wall !== '45') fail('m7 preset: ' + JSON.stringify(presetUi.m7));
+    else ok('Anycubic M7 / M7 Pro selects 238 x 146 mm, 45 mm walls, non-tilting');
     if (presetUi.back.printer !== 's4u') fail('could not return to s4u before analysis');
 
     await communityPageChecks(page, { fail, ok, root });
@@ -430,7 +422,7 @@ async function browserChecks(fixtures) {
       if (fresh.length) fail(fx.name + ' console errors: ' + fresh.join(' | '));
       if (rejects.length) fail(fx.name + ' unhandled rejections: ' + rejects.join(' | '));
       if (fx.kind === 'wav' && fx.sampleRate === 48000 && fx.channels === 1) {
-        const shot = '/opt/cursor/artifacts/wav_upload_tension_readout.png';
+        const shot = (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/wav_upload_tension_readout.png';
         await page.screenshot({ path: shot, fullPage: true });
         shots.push(shot);
         const qualities = await page.evaluate(() => ({
@@ -449,7 +441,7 @@ async function browserChecks(fixtures) {
         else ok('submission payload is numeric tension data');
       }
       if (fx.kind === 'm4a' && fx.sampleRate === 48000 && fx.channels === 1) {
-        const shot = '/opt/cursor/artifacts/m4a_upload_tension_readout.png';
+        const shot = (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/m4a_upload_tension_readout.png';
         await page.screenshot({ path: shot });
         shots.push(shot);
       }
@@ -530,7 +522,7 @@ async function browserChecks(fixtures) {
     if (!(tone.rms > 0.02)) fail('chime PCM is silent, rms ' + tone.rms);
     if (!(tone.at > tone.far * 5)) fail('chime energy at ' + tone.f11 + ' Hz is not above the background (' + tone.at + ' vs ' + tone.far + ')');
     else ok('tap chime is a ' + tone.dur.toFixed(3) + ' s WAV loop, rms ' + tone.rms.toFixed(3) + ', strong at ' + tone.f11 + ' Hz, currentTime ' + tone.time.toFixed(3));
-    const shot = '/opt/cursor/artifacts/match_tab_chime_playing.png';
+    const shot = (process.env.ARTIFACTS_DIR || '/tmp/ftt-artifacts') + '/match_tab_chime_playing.png';
     await chime.screenshot({ path: shot });
 
     await chime.click('#styleDrone');

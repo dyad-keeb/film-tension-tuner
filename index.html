@@ -18,20 +18,20 @@
     <span id="kindBadge" class="kind">Tilting vat</span>
     <label class="sel"><span>Printer</span><select id="printerSel"></select></label>
     <label class="sel"><span>Film</span><select id="filmSel"></select></label>
-    <span id="approxPill" class="approx" hidden title="Preset vat size is estimated from the published build volume. Measure and edit Dimension overrides.">Approx.</span>
+    <span id="approxPill" class="approx" hidden title="Preset vat size is estimated from the published screen size (+15/+20 mm). Measure and edit Dimension overrides.">Approx.</span>
     <button id="dimsBtn" class="linkbtn" aria-expanded="false" aria-controls="dims">Dimension overrides</button>
     <a class="linkbtn" href="how-it-works.html">How it works</a>
   </div>
 </header>
 
 <details id="guard" class="tip">
-  <summary><span class="tiptext">Film must be clean and dry. Hold vat in the air when tapping.</span><span class="tiplink">Setup guide</span></summary>
+  <summary><span class="tiptext">Film must be clean and dry. Hold vat in the air and aim the open vat at the mic like a sound cone.</span><span class="tiplink">Setup guide</span></summary>
   <div class="tipbody">
     <ul>
       <li><b>Film dry and clean.</b> Empty the vat and wipe the film. Even 50 um of leftover resin reads about 13% off; more is much worse.</li>
-      <li><b>Hold the vat in the air</b> so air moves freely under the film.</li>
-      <li><b>Never flat on the bench or the LCD.</b> Trapped air kills the (1,1) mode and can read <b class="red">+141%</b> too tight.</li>
-      <li><b>Taps:</b> 3x in the center, then 3x near the long edge, then 3x near the short edge, in that order. Wait at least 1s between taps. Light fingertip flicks.</li>
+      <li><b>Hold the vat in the air and aim like a sound cone.</b> Point the open vat toward your phone mic so air moves freely behind the film and modal tones project cleanly.</li>
+      <li><b>Never flat on a bench or the LCD.</b> Trapped air kills the (1,1) mode and shifts the reading way too tight.</li>
+      <li><b>Tap off-center and across 3 zones:</b> 3x in the center, 3x near the long edge, and 3x near the short edge (about 1/3 in from an edge or corner). Off-center taps excite (2,1) and (1,2) to separate T<sub>long</sub> from T<sub>short</sub>. Wait at least 1s between light fingertip flicks.</li>
     </ul>
   </div>
 </details>
@@ -42,11 +42,11 @@
     <label>Free window short side <span class="nowrap">L<sub>short</sub></span> <span class="u">mm</span><input id="inLy" type="number" step="0.5" min="20" max="500"></label>
     <label>Wall height above film <span class="u">mm</span><input id="inWall" type="number" step="1" min="0" max="120"></label>
     <label>Film thickness <span class="u">mm</span><input id="inT" type="number" step="0.001" min="0.02" max="1"></label>
-    <label>Film density <span class="u">kg/m³</span><input id="inRho" type="number" step="10" min="500" max="4000"></label>
+    <label>Film density <span class="u">kg/m<sup>3</sup></span><input id="inRho" type="number" step="10" min="500" max="4000"></label>
     <label>Vat type<select id="inKind"><option value="tilting">Tilting (peel by tilt)</option><option value="nontilting">Non-tilting</option></select></label>
     <label>Target min <span class="u">N/mm</span><input id="inLo" type="number" step="0.01" min="0.01"></label>
     <label>Target max <span class="u">N/mm</span><input id="inHi" type="number" step="0.01" min="0.02"></label>
-    <label>Air model<select id="inSetup"><option value="vat_air">Vat held in open air</option><option value="screen">Bare film, no walls</option><option value="baffled">Infinite baffle (upper bound)</option></select></label>
+    <label>Vat holding / air model<select id="inSetup"><option value="vat_air">Held in open air (default)</option><option value="baffled">Held in air - upper bound (baffled)</option><option value="screen">Bare film, no walls</option><option value="bench">Resting on bench (not recommended)</option></select></label>
     <label>alpha <span class="u">long/short ratio</span><select id="inAniso"><option value="fit">Fit from mode ratios</option><option value="1">Assume isotropic</option></select></label>
   </div>
   <p id="provenance" class="prov"></p>
@@ -61,7 +61,7 @@
     <div class="seg tabs" role="tablist">
       <button role="tab" id="tabMeasure" class="seg-btn active" aria-selected="true">Measure</button>
       <button role="tab" id="tabMatch" class="seg-btn" aria-selected="false">Match</button>
-      <button role="tab" id="tabCommunity" class="seg-btn" aria-selected="false">Community</button>
+      <button role="tab" id="tabCommunity" class="seg-btn" aria-selected="false" aria-label="Community Data">Community Data</button>
     </div>
 
     <div id="paneMeasure" class="pane">
@@ -89,7 +89,7 @@
             <li data-z="1"><span>2. Near long edge (3x)</span><span class="dots"><i></i><i></i><i></i></span></li>
             <li data-z="2"><span>3. Near short edge (3x)</span><span class="dots"><i></i><i></i><i></i></span></li>
           </ol>
-          <div id="protoHint" class="sub">Press record, then follow the guide in order.</div>
+          <div id="protoHint" class="sub">Hold vat in the air aimed at the mic like a sound cone.</div>
         </div>
       </div>
 
@@ -110,9 +110,12 @@
             <option value="user-adjusted">User-adjusted</option>
           </select>
         </label>
+        <label class="sel">Film peel / layer cycles <span class="sub">(0 for new film)</span>
+          <input id="subCycles" type="number" min="0" max="10000000" step="100" value="0" placeholder="0 for new film">
+        </label>
         <p id="subWhy" class="subwhy" hidden></p>
         <div class="submit-actions">
-          <button type="button" id="subGh" class="btn secondary" disabled>Submit on GitHub</button>
+          <button type="button" id="subGh" class="btn secondary" disabled>Submit measurement</button>
           <button type="button" id="subCopy" class="btn secondary" disabled>Copy data</button>
         </div>
         <p id="subNote" class="sub"></p>
@@ -120,7 +123,7 @@
 
       <details id="details" class="disc" hidden>
         <summary>Mode lock details</summary>
-        <table class="modes"><thead><tr><th>Mode</th><th>Measured</th><th>Model</th><th>Diff</th><th>Level</th></tr></thead><tbody id="rModes"></tbody></table>
+        <table class="modes"><thead><tr><th>Mode</th><th>Measured</th><th>Model</th><th>Diff</th><th>Level</th><th>Decay</th></tr></thead><tbody id="rModes"></tbody></table>
         <ul id="rFlags" class="flags"></ul>
       </details>
     </div>
@@ -147,35 +150,40 @@
         <label class="comm-check"><input type="checkbox" id="commUser" checked> User-adjusted</label>
       </div>
       <div id="commLegend" class="comm-checks" role="group" aria-label="Printer datasets"></div>
-      <p class="comm-key">Filled marks are factory-installed. Open marks are user-adjusted.</p>
+      <p class="comm-key">Filled marks are factory-installed. Open marks are user-adjusted. Hover or tap any point for cycle count and exact values. <span class="cycle-fade" aria-label="Film age fade"><span><i style="opacity:1"></i>New</span><span><i style="opacity:0.5"></i>50k</span><span><i style="opacity:0.1"></i>90k+ cycles</span></span></p>
       <p id="commEmpty" class="comm-empty" hidden>No data for this printer yet!</p>
       <p id="commSummary" class="sub"></p>
     </div>
   </section>
 
-  <section class="visuals">
+  <section class="visuals visuals-grid" aria-label="Analysis plots">
+    <figure class="panel viz" id="spectroFig">
+      <figcaption class="viz-head"><div class="viz-title"><h3>Spectrogram</h3><span class="sub" id="spectroSub">Ring-down time vs. frequency</span></div></figcaption>
+      <canvas id="spectroCv" class="cv" height="300"></canvas>
+    </figure>
     <figure class="panel viz" id="specFig">
       <figcaption class="viz-head"><div class="viz-title"><h3>Spectrum</h3></div></figcaption>
-      <canvas id="specCv" class="cv" height="260"></canvas>
+      <canvas id="specCv" class="cv" height="300"></canvas>
     </figure>
-    <figure class="panel viz">
+    <figure class="panel viz" id="crossFig">
       <figcaption class="viz-head"><div class="viz-title"><h3>Tension Balance</h3></div></figcaption>
-      <canvas id="crossCv" class="cv" height="260"></canvas>
+      <canvas id="crossCv" class="cv" height="300"></canvas>
       <div class="sub eqfoot" id="crossFoot"></div>
       <details class="why" id="whyTargets">
         <summary>Why these targets?</summary>
         <div class="whybody">
-          <p><b>Tilting vats</b> (T<sub>short</sub> 0.50-0.90 N/mm, placeholder alpha = 0.60-1.05, nominal 0.80). Tightening a rectangular film evenly stretches L<sub>short</sub> more than L<sub>long</sub>, so alpha below 1 falls out of the geometry. This tilting target band is an unverified placeholder until real tilting-vat measurements come in.</p>
-          <p><b>Non-tilting vats</b> (T<sub>0</sub> 0.17-0.27 N/mm, healthy alpha = 0.25-0.55, nominal 0.38). Without a tilt hinge, straight-up lift loads all four edges at once. Keeping T<sub>short</sub> tighter caps dome height across the narrow span, while leaving T<sub>long</sub> slacker lets the peel front propagate progressively along the long axis at lower peak peel force. A lower alpha helps that vertical-lift peel, and part of it can also come from clamping a rectangle evenly. 0.38 was measured by analyzing the spectrum of the Form Studio 1's taps in StuffMadeHere's teardown video made with Formlabs; the 0.25 floor guards against long-axis sag and wrinkling, and staying below 0.70 preserves the progressive peel benefit.</p>
-       </div>
+          <p><b>Tilting vats</b> (T<sub>short</sub> 0.40-0.65 N/mm, nominal 0.52, alpha = 0.55-1.00, nominal 0.75). Tightening a rectangular film evenly stretches L<sub>short</sub> more than L<sub>long</sub>, so alpha below 1 falls out of the geometry. The recommended install point is T<sub>short</sub> 0.52 N/mm at alpha 0.75. After about 100k peel cycles the short axis usually relaxes faster, and that drift still lands inside the same balance window. This tilting target band is an unverified placeholder until fresh factory tilting-vat measurements come in.</p>
+          <p><b>Non-tilting vats</b> (T<sub>0</sub> 0.17-0.27 N/mm, healthy alpha = 0.55-1.00, nominal 0.75). Without a tilt hinge, straight-up lift loads all four edges at once. Standard bolted vats use the same alpha window as tilting vats. Formlabs Form Studio 1 is reference-only and excluded from the target band because Formlabs uses non-standard pretensioning. The Form Studio 1 reading (0.189 N/mm, alpha = 0.38, measured from StuffMadeHere's teardown video made with Formlabs) stays as a worked example, not a bolted-vat target.</p>
+        </div>
       </details>
     </figure>
-    <figure class="panel viz">
+    <figure class="panel viz" id="calFig">
       <figcaption class="viz-head"><div class="viz-title"><h3>Tension Strength</h3></div></figcaption>
-      <canvas id="calCv" class="cv" height="260"></canvas>
+      <canvas id="calCv" class="cv" height="300"></canvas>
     </figure>
   </section>
 </main>
+<div id="chartTip" class="chart-tip" hidden role="tooltip"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

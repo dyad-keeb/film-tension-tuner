@@ -23,7 +23,7 @@
       "modes_hz": {
         "1,1": 115.4,
         "3,1": 185.7,
-        "5,1": 271.0
+        "5,1": 271
       },
       "data_fit_quality": {
         "label": "Good",
@@ -35,7 +35,8 @@
       },
       "submitted_at": "2026-12-17",
       "status": "approved",
-      "notes": "Factory anchor from the Formlabs Form Studio 1 teardown recorded with StuffMadeHere. Open-air taps, non-tilting vat, 25 mm walls. Modes (1,1) 115.4 Hz, (3,1) 185.7 Hz, and (5,1) 271.0 Hz. Two taps, so tap repeatability is not fully established. T0 0.189 N/mm is the value this app uses for that wall height. Modal residual is the largest gap between those frequencies and the membrane model at the stored tension."
+      "notes": "Factory anchor from the Formlabs Form Studio 1 teardown recorded with StuffMadeHere. Open-air taps, non-tilting vat, 25 mm walls. Modes (1,1) 115.4 Hz, (3,1) 185.7 Hz, and (5,1) 271.0 Hz. Two taps, so tap repeatability is not fully established. T0 0.189 N/mm is the value this app uses for that wall height. Modal residual is the largest gap between those frequencies and the membrane model at the stored tension.",
+      "film_cycles": 0
     }
   ]
 }

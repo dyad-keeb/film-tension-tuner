@@ -36,6 +36,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
 .seg-btn{border:0;background:transparent;padding:6px 10px;border-radius:7px;font-size:13px;font-weight:500;color:var(--ink);cursor:pointer;min-height:30px}
 .seg-btn.active{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.04);font-weight:600}
 .tabs{margin-bottom:16px}
+.tabs .seg-btn{padding:6px 4px;font-size:12.5px;white-space:nowrap}
 .pane{display:grid;gap:12px}
 .lbl{font-size:12px;color:var(--muted)}
 .bignum{font-size:46px;line-height:1.05;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
@@ -230,7 +231,8 @@ canvas.cv{pointer-events:none;cursor:default}
 .tones .chk{display:flex;align-items:center;font-size:13px}
 .tones .hz{padding-left:0}
 
-body[data-tab="community"] #specFig{display:none}
+body[data-tab="community"] #specFig,
+body[data-tab="community"] #spectroFig{display:none}
 body[data-tab="community"] .visuals{grid-template-columns:1fr 1fr}
 body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 @media (max-width:760px){body[data-tab="community"] .visuals{grid-template-columns:1fr}}
@@ -244,6 +246,9 @@ body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 .comm-check input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
 .comm-check i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .comm-key{margin:12px 0 0;font-size:12px;color:var(--muted)}
+.cycle-fade{display:inline-flex;align-items:center;gap:8px;margin-left:6px;white-space:nowrap;vertical-align:middle}
+.cycle-fade span{display:inline-flex;align-items:center;gap:3px}
+.cycle-fade i{width:7px;height:7px;border-radius:50%;background:#6e6e73;display:inline-block;flex:none}
 .share{display:grid;gap:8px}
 .share .sel{flex-direction:column;align-items:stretch;gap:4px;color:var(--muted)}
 .share select,.share input[type=text]{width:100%}
@@ -263,9 +268,27 @@ body[data-tab="community"] .visuals .viz:last-child{grid-column:auto}
 .how figure img{width:100%;height:auto;display:block;background:#fff;border-radius:12px}
 .how figcaption{margin-top:6px;font-size:12px;color:var(--muted);line-height:1.4}
 .how p{margin:0 0 12px}
+.how a{color:var(--blue)}
 .how .katex-display{margin:0.6em 0 1em}
 .v{font-weight:600}
 .v-ll{color:#3d6d8c}.v-ls{color:#6d5b86}.v-tl{color:#8d5e45}.v-ts{color:#3e7568}
 .v-t0{color:#2f6b4c}.v-alpha{color:#8a6232}.v-f{color:#3a5f86}.v-mu{color:#6b5346}.v-air{color:#4f6578}
 .formula{margin:10px 0 16px}
 .how .note{color:var(--muted);font-size:13px}
+
+/* ---- 2x2 desktop 4-chart layout, fuller viewport sizing, interactive tooltips ---- */
+.workspace{max-width:1560px;margin:0 auto;grid-template-columns:340px 1fr;gap:16px;padding:14px 20px 28px}
+.visuals.visuals-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-content:start}
+.viz{display:flex;flex-direction:column}
+.viz-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.viz-title .sub{font-size:11.5px;color:var(--muted);font-weight:400}
+.viz .cv{width:100%;height:clamp(270px,34vh,380px);display:block;cursor:crosshair;touch-action:manipulation}
+.share input[type=number]{appearance:none;-webkit-appearance:none;background:#fff;border:1px solid #d2d2d7;border-radius:8px;padding:5px 10px;min-height:32px;font-size:13px;color:var(--ink);width:100%;font-variant-numeric:tabular-nums}
+.share input[type=number]:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.18)}
+.chart-tip{position:fixed;z-index:90;pointer-events:none;background:rgba(29,29,31,.93);color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);font-variant-numeric:tabular-nums;max-width:250px;white-space:pre-line}
+.chart-tip b{font-weight:600;color:#fff}
+@media (max-width:1100px){
+  .workspace{grid-template-columns:1fr;padding:12px 14px 24px}
+  .visuals.visuals-grid{grid-template-columns:1fr}
+  .viz .cv{height:250px}
+}
