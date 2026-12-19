@@ -290,12 +290,27 @@ function drawSpectrogram() {
   }
 }
 
+function spectrumDbAt(spec, f) {
+  if (!spec?.db?.length || !(spec.df > 0) || !Number.isFinite(f)) return null;
+  const n = spec.db.length;
+  const x = (f - spec.f0) / spec.df - 0.5;
+  if (x <= 0) return spec.db[0];
+  if (x >= n - 1) return spec.db[n - 1];
+  const i = Math.floor(x), t = x - i;
+  return spec.db[i] * (1 - t) + spec.db[i + 1] * t;
+}
+
+function plottedPeakDb(spec, peakHz, fallbackDb) {
+  const onCurve = spectrumDbAt(spec, peakHz);
+  if (Number.isFinite(onCurve)) return onCurve;
+  return fallbackDb;
+}
+
 function drawSpectrum() {
   const { g, w, h } = prep($('specCv'));
   const modes = st.predicted || []; const f11 = modes[0]?.f || 200;
   const fMax = Math.min(1200, Math.max(400, f11 * 5.2)), dbMin = -45;
   const x0 = 44, x1 = w - 14, y0 = 62, y1 = h - 32;
-  window.__ftt.plots.spectrum = { x0, x1, y0, y1, w, h, xMin: 0, xMax: fMax };
   const fx = (f) => x0 + (x1 - x0) * f / fMax, fy = (d) => y0 + (y1 - y0) * (Math.max(dbMin, Math.min(0, d)) / dbMin);
   axes(g, x0, y0, x1, y1, niceTicks(0, fMax, 6), [0, -10, -20, -30, -40], fx, fy, 'frequency (Hz)', 'dB');
   g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
@@ -320,14 +335,20 @@ function drawSpectrum() {
     g.globalAlpha = v.f11 ? 1 : v.br ? 0.8 : 0.7;
     g.beginPath(); g.moveTo(v.x, y1); g.lineTo(v.x, y0 + 2); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
+  const peakDots = [];
   if (st.tab === 'measure' && st.result?.best) for (const q of st.result.best.matched) {
-    if (q.peak > fMax) continue; const d = 20 * Math.log10(q.amp); g.fillStyle = C.ink; g.beginPath(); g.arc(fx(q.peak), fy(d), 2.8, 0, 7); g.fill();
+    if (q.peak > fMax) continue;
+    const d = plottedPeakDb(spec, q.peak, 20 * Math.log10(q.amp));
+    const x = fx(q.peak), y = fy(d);
+    peakDots.push({ x, y, f: q.peak, db: d, mode: '(' + q.mode.join(',') + ')', tau_ms: q.tau_ms });
+    g.fillStyle = C.ink; g.beginPath(); g.arc(x, y, 2.8, 0, 7); g.fill();
   }
+  window.__ftt.plots.spectrum = { x0, x1, y0, y1, w, h, xMin: 0, xMax: fMax, yMin: dbMin, yMax: 0, spec, points: peakDots };
   // labels: obstacles = curve samples, mode lines, measured dots, placed labels
   const obstacles = [];
   for (let i = 0; i < curve.length; i += 1) obstacles.push([curve[i][0] - 1.5, curve[i][1] - 3, curve[i][0] + 1.5, curve[i][1] + 2]);
   for (const v of vis) obstacles.push([v.x - (v.f11 ? 2.5 : 1.5), y0, v.x + (v.f11 ? 2.5 : 1.5), y1]);
-  if (st.tab === 'measure' && st.result?.best) for (const q of st.result.best.matched) if (q.peak <= fMax) { const x = fx(q.peak), y = fy(20 * Math.log10(q.amp)); obstacles.push([x - 4, y - 4, x + 4, y + 4]); }
+  for (const pt of peakDots) obstacles.push([pt.x - 4, pt.y - 4, pt.x + 4, pt.y + 4]);
   const placed = [];
   window.__ftt.specLabels = [];
   const order = [...lab].sort((a, b) => (b.f11 - a.f11) || (b.br - a.br) || (a.x - b.x));
@@ -1180,15 +1201,15 @@ function formatChartTooltip(canvasId, cx, cy) {
       for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
       if (best) {
         const tau = Number.isFinite(best.tau_ms) ? ' | decay ' + Math.round(best.tau_ms) + ' ms' : '';
-        return 'Mode ' + best.mode + '\nFreq: ' + best.f.toFixed(1) + ' Hz\nLevel: ' + best.db.toFixed(1) + ' dB' + tau;
+        const curveDb = spectrumDbAt(P.spec, best.f);
+        const db = Number.isFinite(curveDb) ? curveDb : best.db;
+        return 'Mode ' + best.mode + '\nFreq: ' + best.f.toFixed(1) + ' Hz\nLevel: ' + db.toFixed(1) + ' dB' + tau;
       }
     }
     const f = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
     let db = P.yMax + (P.yMin - P.yMax) * (cy - P.y0) / Math.max(1, P.y1 - P.y0);
-    if (P.spec && P.spec.db && P.spec.df > 0) {
-      const idx = Math.max(0, Math.min(P.spec.db.length - 1, Math.round((f - P.spec.f0) / P.spec.df)));
-      db = P.spec.db[idx];
-    }
+    const curveDb = spectrumDbAt(P.spec, f);
+    if (Number.isFinite(curveDb)) db = curveDb;
     return 'Freq: ' + f.toFixed(1) + ' Hz\nLevel: ' + db.toFixed(1) + ' dB';
   }
   if (canvasId === 'crossCv') {
