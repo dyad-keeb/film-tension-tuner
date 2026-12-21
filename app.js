@@ -955,7 +955,7 @@ function filmCycleCount(entry) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
 }
 function filmCycleOpacity(cycles) {
-  return Math.max(0.10, Math.min(1.0, 1.0 - (filmCycleCount({ film_cycles: cycles }) / 100000)));
+  return Math.max(0.20, Math.min(1.0, 1.0 - (filmCycleCount({ film_cycles: cycles }) / 100000)));
 }
 function communityPointAt(plot, cx, cy, maxDist = 16) {
   let best = null, bd = maxDist;
@@ -985,7 +985,7 @@ function drawCommunityPlot(g, plot, fx, fy, xmax, ymax, boxes) {
     window.__ftt.communityPoints.push(rec);
     const radius = outlier ? 3.2 : 5;
     g.save();
-    g.globalAlpha = hovered ? 1 : Math.max(0.10, outlier ? opacity * 0.38 : opacity);
+    g.globalAlpha = hovered ? 1 : Math.max(0.20, outlier ? opacity * 0.38 : opacity);
     g.lineWidth = hovered ? 2.1 : 1.6;
     if (hovered) {
       g.beginPath(); g.arc(px, py, radius + 3.4, 0, Math.PI * 2);

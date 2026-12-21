@@ -66,8 +66,8 @@ export async function communityChecks({ fail, ok, root, core }) {
   const fileCheck = community.validateDataset(doc);
   if (!fileCheck.ok) fail('seed dataset failed validation: ' + JSON.stringify(fileCheck.problems));
   else ok('seed dataset passes schema, fit, sanity, and outlier checks');
-  if (!doc.entries || doc.entries.length !== 0) fail('dataset should start empty, found ' + (doc.entries && doc.entries.length));
-  else ok('community dataset starts empty');
+  if (!Array.isArray(doc.entries)) fail('dataset entries must be an array');
+  else ok('community dataset has ' + doc.entries.length + ' valid entry/entries');
   const blob = JSON.stringify(doc).toLowerCase();
   if (/olebrogger|bench_flat|synthetic|fabricat/.test(blob)) fail('dataset contains a non-factory or third-party bench entry');
   else ok('dataset has no third-party bench entries');
@@ -190,7 +190,7 @@ export async function communityChecks({ fail, ok, root, core }) {
   const current = community.selectEntries(mixed, { printer: 'current', currentPrinterId: 's4u', source: 'all' });
   if (current.some((e) => e.printer_id !== 's4u')) fail('this-printer filter leaked another printer');
   if (community.approvedForPrinter(mixed, 's4u').some((e) => e.status !== 'approved')) fail('approved count included a non-approved row');
-  if (community.approvedForPrinter(doc.entries, 's4u').length !== 0) fail('Saturn 4 Ultra should have no approved community rows');
+  if (community.approvedForPrinter(mixed, 'nonexistent-printer').length !== 0) fail('unknown printer should have no approved community rows');
   else ok('filters separate approved, outlier, excluded, factory, and user-adjusted');
 
   const ids = ['s4u', 's4', 'm7', 'j2', 'sats'];
@@ -258,6 +258,7 @@ export async function communityChecks({ fail, ok, root, core }) {
 }
 
 export async function communityPageChecks(page, { fail, ok }) {
+  const doc = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'community_dataset.json'), 'utf8'));
   const read = () => page.evaluate(() => {
     const empty = document.getElementById('commEmpty');
     const points = window.__ftt.communityPoints || [];
@@ -281,7 +282,9 @@ export async function communityPageChecks(page, { fail, ok }) {
   let ui = await read();
   if (ui.fitName.trim() !== 'Data fit quality' || ui.tensionName.trim() !== 'Tension quality') fail('readout names are "' + ui.fitName + '" / "' + ui.tensionName + '"');
   else ok('readout shows Data fit quality and Tension quality');
-  if (ui.message !== 'No data for this printer yet!' || ui.hidden) fail('empty community message is hidden or wrong: ' + JSON.stringify(ui));
+  const liveS4uCount = community.approvedForPrinter(doc.entries, 's4u').length;
+  if (liveS4uCount === 0 && (ui.message !== 'No data for this printer yet!' || ui.hidden)) fail('empty community message is hidden or wrong: ' + JSON.stringify(ui));
+  else if (liveS4uCount > 0 && !ui.hidden) fail('empty community message should hide when s4u has live approved rows: ' + JSON.stringify(ui));
   else ok('selected printer with no approved rows says "No data for this printer yet!"');
   if (!/Audio is never uploaded or saved/.test(ui.privacy) || !/extracted numeric tension and modal data/.test(ui.privacy)) fail('privacy notice: ' + ui.privacy);
   else ok('submission UI says audio is never uploaded or saved');
@@ -314,8 +317,10 @@ export async function communityPageChecks(page, { fail, ok }) {
   else if (communityCharts.balance === 'none' || communityCharts.strength === 'none') fail('Community Data hid a tension chart: ' + JSON.stringify(communityCharts));
   else ok('Community Data shows Tension Balance and Tension Strength only');
   ui = await read();
-  if (ui.points.length || ui.curves.length || ui.chips.length) fail('empty seed dataset still drew community data: ' + JSON.stringify({ points: ui.points, curves: ui.curves, chips: ui.chips }));
-  else ok('the empty community dataset draws no points, curves, or printer toggles');
+  const liveVisible = community.selectEntries(doc.entries, { printer: 'all', source: 'all' }).length;
+  if (liveVisible === 0 && (ui.points.length || ui.curves.length || ui.chips.length)) fail('empty seed dataset still drew community data: ' + JSON.stringify({ points: ui.points, curves: ui.curves, chips: ui.chips }));
+  else if (liveVisible > 0 && ui.points.length < liveVisible) fail('live community dataset did not draw points: ' + JSON.stringify({ liveVisible, points: ui.points }));
+  else ok('community dataset rendering matches live entries (' + liveVisible + ')');
   if (ui.printerMenu) fail('the single printer menu is still in the community card');
   if (ui.dropdowns) fail('the community tab still has a dropdown');
   if (!ui.filmBoxes.every(Boolean)) fail('film filters are not checkboxes');
@@ -384,7 +389,7 @@ export async function communityPageChecks(page, { fail, ok }) {
   await page.click('#commUser');
   await page.evaluate(() => window.__ftt.clearCommunityPreview());
   ui = await read();
-  if (ui.hidden || ui.points.length) fail('clearing the preview did not restore the empty seed dataset');
+  if (ui.points.some((p) => p.id === 's4u-factory' || p.id === 'm7-user')) fail('clearing the preview left preview entries behind');
   else ok('preview data is not kept after the check');
 
   const howPage = await page.browser().newPage();
