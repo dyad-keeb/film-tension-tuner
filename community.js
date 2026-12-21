@@ -14,7 +14,7 @@ export const MAX_MODAL_RESIDUAL = 0.02;
 
 export const PRINTER_COLORS = ['#5d6d7e', '#7d6a58', '#5f7566', '#6e6278', '#8a7360', '#4e6c74', '#7a6849', '#65607a'];
 
-export const DIRECT_SUBMIT_URL = '';
+export const DIRECT_SUBMIT_URL = 'https://film-tension-tuner-submit.dyad-keeb.workers.dev';
 export function getSubmitEndpoint() { return (typeof window !== 'undefined' && window.FTT_SUBMIT_URL) || DIRECT_SUBMIT_URL; }
 
 const REQUIRED = ['id', 'printer_id', 'printer_name', 'vat_type', 'source_type', 'film_cycles', 'film_material', 'film_thickness_mm', 'L_long_mm', 'L_short_mm', 'wall_mm', 'T0_N_per_mm', 'T_long_N_per_mm', 'T_short_N_per_mm', 'alpha', 'modes_hz', 'data_fit_quality', 'submitted_at', 'status'];
