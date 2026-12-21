@@ -1,5 +1,5 @@
 // presets.js - printer & film presets.
-// status: 'validated' (measured), 'approx' (estimated from published screen size +15/+20 mm), 'reference' (factory cartridge reference), or 'custom'.
+// status: 'validated' (measured), 'approx' (estimated from published screen size +15/+20 mm), or 'custom'.
 export const TARGET_BANDS = {
   tilting: {
     lo: 0.40, hi: 0.65, nominal: 0.52, alphaNominal: 0.75,
@@ -529,18 +529,6 @@ export const PRINTERS = [
     "film": "fep",
     "status": "approx",
     "source": "Estimated from published 230 x 144 mm screen (+15/+20 mm offset, 45 mm default wall). Framed replacement film; measure your free window and edit."
-  },
-  {
-    "id": "form-studio-1",
-    "name": "Formlabs Form Studio 1 (reference only)",
-    "group": "Reference only (factory cartridges)",
-    "kind": "nontilting",
-    "Lx_mm": 202,
-    "Ly_mm": 130,
-    "wall_mm": 25,
-    "film": "pfa",
-    "status": "reference",
-    "source": "Reference-only factory welded cartridge (202 x 130 mm, 25 mm walls, alpha = 0.38 from StuffMadeHere teardown). Consumer bolted vats cannot replicate welded asymmetric cartridges."
   },
   {
     "id": "custom",

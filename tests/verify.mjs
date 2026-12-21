@@ -83,11 +83,10 @@ function presetChecks() {
   if (!s4u16k || s4u16k.Lx_mm !== 227 || s4u16k.Ly_mm !== 138 || s4u16k.status !== 'approx') {
     fail('s4u16k separate preset mismatch: ' + JSON.stringify(s4u16k));
   }
-  const fs1Ref = PRINTERS.find((p) => p.id === 'form-studio-1');
-  if (!fs1Ref || fs1Ref.status !== 'reference') fail('Form Studio 1 must be separated as status reference');
+  if (PRINTERS.some((p) => p.id === 'form-studio-1')) fail('Form Studio 1 is still a selectable printer preset');
   const approxPrinters = PRINTERS.filter((p) => p.status === 'approx');
   if (approxPrinters.length < 38) fail('expected >= 38 approx consumer presets, got ' + approxPrinters.length);
-  if (failures.length === 0) ok('expanded printer presets verified (' + PRINTERS.length + ' total; s4u measured 233x142x45; s4u16k separate; Formlabs reference-only)');
+  if (failures.length === 0) ok('expanded printer presets verified (' + PRINTERS.length + ' total; s4u measured 233x142x45; s4u16k separate; no Form Studio 1)');
 
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   if (!indexHtml.includes('Form Studio 1')) fail('Why these targets? no longer cites the Form Studio 1 reference');
@@ -381,8 +380,8 @@ async function browserChecks(fixtures) {
     });
     if (presetUi.initial.printer !== 's4u' || presetUi.initial.lx !== '233' || presetUi.initial.ly !== '142' || presetUi.initial.wall !== '45') fail('default printer is ' + JSON.stringify(presetUi.initial));
     else ok('page opens on Saturn 4 Ultra 12K (s4u), 233 x 142 mm, 45 mm walls');
-    if (presetUi.ids.length < 40 || !presetUi.ids.includes('s4u') || !presetUi.ids.includes('s4u16k') || !presetUi.ids.includes('form-studio-1') || !presetUi.ids.includes('custom')) fail('printer menu ids: ' + presetUi.ids.join(','));
-    else ok('printer menu lists ' + presetUi.ids.length + ' expanded presets including s4u16k, Formlabs reference, and custom');
+    if (presetUi.ids.length < 40 || !presetUi.ids.includes('s4u') || !presetUi.ids.includes('s4u16k') || presetUi.ids.includes('form-studio-1') || !presetUi.ids.includes('custom')) fail('printer menu ids: ' + presetUi.ids.join(','));
+    else ok('printer menu lists ' + presetUi.ids.length + ' expanded presets including s4u16k and custom, without Form Studio 1');
     if (presetUi.nontilt.printer !== 's4' || presetUi.nontilt.kind !== 'nontilting' || presetUi.nontilt.badge !== 'Non-tilting vat' || presetUi.nontilt.lx !== '234' || presetUi.nontilt.lo !== '0.17') fail('non-tilting switch: ' + JSON.stringify(presetUi.nontilt));
     else ok('switching to a non-tilting vat selects Saturn 4 (s4), 234 x 143 mm');
     if (/Edited by you/.test(presetUi.nontilt.provenance)) fail('kind switch marked the new preset as edited');

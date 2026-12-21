@@ -1,4 +1,5 @@
-// Append a validated community submission from an approved GitHub issue into community_dataset.json.
+// Append a validated community submission into community_dataset.json.
+// Reads a GitHub issue body, or client_payload.entry from a repository_dispatch.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -17,15 +18,35 @@ if (!eventPath || !fs.existsSync(eventPath)) {
   process.exit(1);
 }
 const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
-const body = event?.issue?.body || '';
-if (!community.looksLikeSubmission(body)) {
-  console.log('Issue does not look like a community submission; skipping.');
-  process.exit(0);
-}
+const eventName = process.env.GITHUB_EVENT_NAME || (event.client_payload ? 'repository_dispatch' : 'issues');
+const out = (line) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, line + '\n'); };
 
-const result = community.validateSubmissionText(body, dataset.entries || []);
+let result;
+if (eventName === 'repository_dispatch') {
+  const payload = event.client_payload || {};
+  let entry = payload.entry;
+  if (typeof entry === 'string') { try { entry = JSON.parse(entry); } catch { entry = null; } }
+  if (!entry && typeof payload.body === 'string') {
+    result = community.validateSubmissionText(payload.body, dataset.entries || []);
+  } else if (!entry || typeof entry !== 'object') {
+    console.error('Dispatch payload has no entry.');
+    process.exit(1);
+  } else {
+    result = community.validateSubmission(entry, dataset.entries || []);
+  }
+} else {
+  const body = event?.issue?.body || '';
+  if (!community.looksLikeSubmission(body)) {
+    console.log('Issue does not look like a community submission; skipping.');
+    out('community=false');
+    process.exit(0);
+  }
+  result = community.validateSubmissionText(body, dataset.entries || []);
+}
+out('community=true');
+
 if (!result.ok || !result.entry) {
-  console.error('Submission failed validation:\n' + result.blockers.join('\n'));
+  console.error('Submission failed validation:\n' + (result.blockers || []).join('\n'));
   process.exit(1);
 }
 

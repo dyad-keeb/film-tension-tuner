@@ -1,4 +1,4 @@
-// Check community_dataset.json, or a community-tension GitHub issue. Never merges.
+// Check community_dataset.json, a community-tension GitHub issue, or a repository_dispatch submission.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -27,6 +27,16 @@ if (eventName === 'issues') {
   report = community.formatSubmissionReport(result);
   failed = !result.ok;
   write = true;
+} else if (eventName === 'repository_dispatch') {
+  const payload = (event && event.client_payload) || {};
+  let entry = payload.entry;
+  if (typeof entry === 'string') { try { entry = JSON.parse(entry); } catch { entry = null; } }
+  let result;
+  if (!entry && typeof payload.body === 'string') result = community.validateSubmissionText(payload.body, dataset.entries || []);
+  else if (!entry || typeof entry !== 'object') result = { ok: false, skipped: false, blockers: ['The dispatch payload has no entry.'], outlier: null, entry: null };
+  else result = community.validateSubmission(entry, dataset.entries || []);
+  report = community.formatSubmissionReport(result);
+  failed = !result.ok;
 } else if (eventName === 'pull_request' || !eventName) {
   const result = community.validateDataset(dataset);
   report = community.formatDatasetReport(result);

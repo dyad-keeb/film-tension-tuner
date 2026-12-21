@@ -49,7 +49,10 @@ function applyPreset() {
   $('inLo').value = band.lo; $('inHi').value = band.hi; $('inT').value = F.thickness_mm; $('inRho').value = F.rho;
   st.edited = false; readInputs();
   st.targetT0 = nominalT0();
-  if (P.id === 'custom') { $('dims').hidden = false; $('dimsBtn').setAttribute('aria-expanded', 'true'); }
+  if (P.id === 'custom') {
+    if (st.tab === 'community') st.dimsOpenBeforeCommunity = true;
+    else { $('dims').hidden = false; $('dimsBtn').setAttribute('aria-expanded', 'true'); }
+  }
   refreshMeta(); recompute(); syncSharePrinter();
 }
 function selectPrinter(id) {
@@ -112,6 +115,7 @@ function recompute() {
 // ------------------------------------------------------------ instruction banner
 function setBanner(state, text) {
   const b = $('banner'); b.dataset.state = state;
+  b.hidden = st.tab !== 'measure' || state === 'idle';
   $('bannerText').textContent = text;
 }
 const IDLE_TEXT = '3x taps in center, 3x taps near long edge, 3x taps near short edge.';
@@ -260,34 +264,14 @@ function drawSpectrogram() {
     g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
     window.__ftt.plots.spectro = { x0, x1, y0, y1, w, h, tMin, tMax, fMin, fMax, spec: sg };
   } else {
-    // Clean synthetic target ring-down preview when idle or on Match tab
+    // Before any recording is analyzed, show only the empty axes and grid.
     const tMin = 0, tMax = 480, fMin = 0, fMax = 800;
     const fx = (t) => x0 + pw * (t - tMin) / (tMax - tMin);
     const fy = (f) => y1 - ph * (f - fMin) / (fMax - fMin);
-    if (subEl) subEl.textContent = 'Target ring-down preview (record or upload taps)';
-    g.fillStyle = '#f8f9fb'; g.fillRect(x0, y0, pw, ph);
-    const modes = (st.predicted || []).filter((m) => m.isBreathing && m.f <= fMax).slice(0, 4);
-    for (const m of modes) {
-      const y = fy(m.f);
-      const tau = 260 / Math.max(0.7, m.f / (modes[0]?.f || 120));
-      const grad = g.createLinearGradient(x0, y, x1, y);
-      grad.addColorStop(0, 'rgba(68,114,162,' + (0.45 * Math.min(1, m.relLoudness + 0.25)).toFixed(2) + ')');
-      grad.addColorStop(Math.min(0.95, tau / 480), 'rgba(68,114,162,0.14)');
-      grad.addColorStop(1, 'rgba(68,114,162,0.02)');
-      g.strokeStyle = grad; g.lineWidth = 5;
-      g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
-      g.font = '10px ' + SANS; g.fillStyle = C.muted; g.textAlign = 'right';
-      g.fillText('(' + m.label.join(',') + ') ' + m.f.toFixed(0) + ' Hz', x1 - 6, y - 4);
-    }
-    const sx = fx(55);
-    g.save(); g.strokeStyle = 'rgba(29,29,31,.35)'; g.setLineDash([4, 3]);
-    g.beginPath(); g.moveTo(sx, y0); g.lineTo(sx, y1); g.stroke(); g.setLineDash([]);
-    g.font = '10px ' + SANS; g.fillStyle = C.muted; g.textAlign = 'left';
-    g.fillText('55 ms ring-down', sx + 5, y0 + 13);
-    g.restore();
+    if (subEl) subEl.textContent = '';
     axes(g, x0, y0, x1, y1, niceTicks(0, tMax, 5), niceTicks(0, fMax, 5), fx, fy, 'Time after strike (ms)', 'Frequency (Hz)');
     g.strokeStyle = C.axis; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
-    window.__ftt.plots.spectro = { x0, x1, y0, y1, w, h, tMin, tMax, fMin, fMax, spec: null, previewModes: modes };
+    window.__ftt.plots.spectro = { x0, x1, y0, y1, w, h, tMin, tMax, fMin, fMax, spec: null };
   }
 }
 
@@ -451,9 +435,8 @@ function drawCross() {
   // keep the healthy target zone in view even when the measured point is far from it
   const zk = st.p.kind === 'nontilting' ? 'nontilting' : 'tilting', zW = core.ANISO_WINDOWS[zk], [zaLo, zaHi] = zW.healthy;
   const zLong = zk === 'tilting' ? zaHi * st.p.hi : st.p.hi * Math.sqrt(zaHi), zShort = zk === 'tilting' ? st.p.hi : st.p.hi / Math.sqrt(zaLo);
-  const relax = tiltingRelaxation();
-  const needX = Math.max(Tx * 2.0, ...X.lines.filter((l) => l.Tx_int < Tx * 5).map((l) => l.Tx_int * 1.06), zLong * 1.15, relax ? relax.Tl * 1.15 : 0, 0.1);
-  const needY = Math.max(Ty * 1.85, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, relax ? relax.Ts * 1.15 : 0, 0.1);
+  const needX = Math.max(Tx * 2.0, ...X.lines.filter((l) => l.Tx_int < Tx * 5).map((l) => l.Tx_int * 1.06), zLong * 1.15, 0.1);
+  const needY = Math.max(Ty * 1.85, ...X.lines.filter((l) => l.Ty_int < Ty * 3.2).map((l) => l.Ty_int * 1.06), zShort * 1.15, 0.1);
   const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
   // Strict 1:1 N/mm per pixel scale so alpha = 1 is a true 45-degree diagonal
   const pxPerN = Math.min(pw / needX, ph / needY);
@@ -556,48 +539,7 @@ function drawCross() {
   g.fillStyle = 'rgba(0,113,227,.16)'; g.beginPath(); g.arc(P[0], P[1], 11, 0, 7); g.fill();
   g.fillStyle = C.blue; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(P[0], P[1], 4.5, 0, 7); g.fill(); g.stroke();
   }
-  drawRelaxationArrow(g, fx, fy, boxes, relax);
   drawBalanceTargetLabel(g, fx, fy, boxes, segs, ray, P);
-}
-function tiltingRelaxation() {
-  if (st.p.kind !== 'tilting') return null;
-  const m = measured();
-  let Ts = TARGET_BANDS.tilting.nominal, Tl = Ts * core.TARGET_ALPHA.tilting;
-  if (m) ({ Tl, Ts } = lsTensions(m.Tx_N_per_mm, m.Ty_N_per_mm));
-  const endTl = Math.max(0, Tl - 0.04), endTs = Math.max(0, Ts - 0.11);
-  if (!(Tl > 0) || !(Ts > 0) || (endTl === Tl && endTs === Ts)) return null;
-  return { Tl, Ts, endTl, endTs };
-}
-function drawRelaxationArrow(g, fx, fy, boxes, relax) {
-  const plot = window.__ftt.plots.balance;
-  if (plot) plot.relax = null;
-  if (!relax) return;
-  const xA = fx(relax.Tl), yA = fy(relax.Ts), xB = fx(relax.endTl), yB = fy(relax.endTs);
-  const dx = xB - xA, dy = yB - yA, len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len, uy = dy / len;
-  const startPad = Math.min(9, Math.max(0, len - 10));
-  g.save();
-  g.strokeStyle = 'rgba(110,110,115,.62)'; g.fillStyle = 'rgba(110,110,115,.62)';
-  g.lineWidth = 1.25; g.setLineDash([3.5, 3.2]);
-  g.beginPath(); g.moveTo(xA + ux * startPad, yA + uy * startPad); g.lineTo(xB - ux * 6, yB - uy * 6); g.stroke();
-  g.setLineDash([]);
-  g.beginPath();
-  g.moveTo(xB, yB);
-  g.lineTo(xB - ux * 7.5 - uy * 3.4, yB - uy * 7.5 + ux * 3.4);
-  g.lineTo(xB - ux * 7.5 + uy * 3.4, yB - uy * 7.5 - ux * 3.4);
-  g.closePath(); g.fill();
-  const txt = '~100k cycles';
-  g.font = '10px ' + SANS; g.fillStyle = 'rgba(110,110,115,.9)'; g.textAlign = 'right';
-  const tw = g.measureText(txt).width;
-  let lx = xB - 7, ly = yB + 13;
-  const pad = 4;
-  lx = Math.max(plot.x0 + tw + pad, Math.min(plot.x1 - pad, lx));
-  ly = Math.max(plot.y0 + 10, Math.min(plot.y1 - 4, ly));
-  haloText(g, txt, lx, ly);
-  g.restore();
-  window.__ftt.chartText.push(txt);
-  boxes.push([lx - tw - 2, ly - 10, lx + 2, ly + 3]);
-  if (plot) plot.relax = { x0: xA, y0: yA, x1: xB, y1: yB, labelX: lx, labelY: ly, labelW: tw, Tl: relax.Tl, Ts: relax.Ts, endTl: relax.endTl, endTs: relax.endTs };
 }
 // green "target" label inside the healthy zone on Tension Balance
 function healthyPolys(fx, fy) {
@@ -702,6 +644,7 @@ function guideUpdate(recording) {
     li.querySelectorAll('i').forEach((d, k) => { d.className = onsetCount > z * 3 + k ? 'hit' : ''; }); });
   const step = doneAll ? 'All 9 taps captured, press stop' : 'Tap ' + ((onsetCount % 3) + 1) + ' of 3, ' + ZONES[zone];
   $('guideStep').textContent = recording || onsetCount ? step : 'Tap 1 of 3, Center';
+  $('guideStep').classList.toggle('live', !!(recording || onsetCount));
   if (!recording && !onsetCount) $('guideStep').innerHTML = '<span class="nowrap">1. Center (3x)</span>, <span class="nowrap">2. Near long edge (3x)</span>, <span class="nowrap">3. Near short edge (3x)</span>';
   drawVat(doneAll ? -1 : zone, recording);
 }
@@ -742,6 +685,7 @@ function updateReadoutTargets() {
 }
 function clearReadout() {
   ['rT0', 'rAn', 'rF11', 'rQ', 'rTQ'].forEach((id) => { $(id).textContent = '-'; });
+  $('results').hidden = true;
   $('rQ').style.color = '';
   $('rTQ').style.color = '';
   updateReadoutTargets();
@@ -758,6 +702,7 @@ function renderResults(r, label, ms) {
     clearReadout();
     $('details').hidden = false; $('rModes').innerHTML = ''; $('rFlags').innerHTML = (r.flags || []).map((f) => '<li>' + f + '</li>').join(''); return;
   }
+  $('results').hidden = false;
   setStatus(label + ', ' + r.detection.nTaps + ' taps, ' + r.detection.peaks.length + ' consensus peaks, analyzed in ' + ms.toFixed(0) + ' ms');
   const A = assessment(r);
   const tilting = st.p.kind === 'tilting';
@@ -835,16 +780,38 @@ function togglePlay() {
   syncPlay();
 }
 function setTab(t) {
+  if (st.tab !== 'community') st.lastTuneTab = st.tab;
   st.tab = t;
-  for (const [id, name] of [['tabMeasure', 'measure'], ['tabMatch', 'match'], ['tabCommunity', 'community']]) {
-    $(id).classList.toggle('active', t === name);
-    $(id).setAttribute('aria-selected', String(t === name));
+  for (const [id, name] of [['tabMeasure', 'measure'], ['tabMatch', 'match']]) {
+    const on = t === name || (t === 'community' && (st.lastTuneTab || 'measure') === name);
+    $(id).classList.toggle('active', on);
+    $(id).setAttribute('aria-selected', String(on));
   }
-  $('paneMeasure').hidden = t !== 'measure';
-  $('paneMatch').hidden = t !== 'match';
+  $('tabCommunity').setAttribute('aria-selected', String(t === 'community'));
+  $('paneMeasure').hidden = t === 'match' || (t === 'community' && st.lastTuneTab === 'match');
+  $('paneMatch').hidden = !$('paneMeasure').hidden;
+  $('stepCommunity').hidden = t !== 'community';
   $('paneCommunity').hidden = t !== 'community';
+  syncDimsForTab();
   if (t !== 'match') { synth.stop(); syncPlay(); }
   recompute();
+}
+
+function syncDimsForTab() {
+  const btn = $('dimsBtn'), d = $('dims');
+  if (st.tab === 'community') {
+    if (st.dimsOpenBeforeCommunity === undefined) st.dimsOpenBeforeCommunity = !d.hidden;
+    d.hidden = true;
+    btn.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  btn.hidden = false;
+  if (st.dimsOpenBeforeCommunity !== undefined) {
+    d.hidden = !st.dimsOpenBeforeCommunity;
+    btn.setAttribute('aria-expanded', String(st.dimsOpenBeforeCommunity));
+    st.dimsOpenBeforeCommunity = undefined;
+  }
 }
 
 function communitySourceEntries() { return st.communityPreview || st.communityEntries || []; }
@@ -1124,8 +1091,9 @@ function refreshShare() {
   window.__ftt.submission = draft;
   const blocked = !draft.ok;
   const idle = !measured();
-  why.hidden = !blocked || idle;
-  why.textContent = blocked && !idle ? 'This measurement cannot be submitted. ' + draft.blockers.join(' ') : '';
+  why.hidden = !blocked;
+  why.classList.toggle('idle', idle);
+  why.textContent = !blocked ? '' : idle ? 'Record or upload taps first. Then choose the film installation to share the extracted numbers.' : 'This measurement cannot be submitted. ' + draft.blockers.join(' ');
   gh.disabled = blocked;
   copy.disabled = !draft.entry;
   if (!(note.dataset.lock === '1')) {
@@ -1136,14 +1104,6 @@ function syncSharePrinter() {
   if (st.shareTouched || !$('subPrinter')) return;
   $('subPrinter').value = st.printer.id;
   $('subNameWrap').hidden = st.printer.id !== 'custom';
-}
-function githubIssueUrl(entry) {
-  const params = new URLSearchParams({
-    template: 'community-tension.md',
-    title: 'Community tension: ' + entry.printer_name,
-    body: community.submissionBody(entry),
-  });
-  return 'https://github.com/dyad-keeb/film-tension-tuner/issues/new?' + params.toString();
 }
 async function copyShare() {
   const draft = currentShareDraft();
@@ -1159,39 +1119,48 @@ async function copyShare() {
   }
   const extra = draft.ok && draft.outlier && draft.outlier.outlier ? ' ' + draft.outlier.reason : '';
   $('subNote').dataset.lock = '1';
-  $('subNote').textContent = (copied ? 'Copied the extracted numbers.' : 'Could not copy. Use Submit on GitHub, or select the numbers from the issue text.') + extra;
+  $('subNote').textContent = (copied ? 'Copied the extracted numbers.' : 'Could not copy. Use Submit measurement instead.') + extra;
 }
+function rememberSubmission(entry) {
+  if (!entry || !entry.id) return;
+  const list = st.communityEntries || [];
+  if (list.some((e) => e && e.id === entry.id)) return;
+  st.communityEntries = [...list, entry];
+  st.communityCatalogKey = '';
+}
+
 async function submitShare() {
   const draft = currentShareDraft();
   if (!draft.ok || !draft.entry) return;
   const endpoint = community.getSubmitEndpoint();
   const note = $('subNote'), btn = $('subGh');
-  if (endpoint) {
-    btn.disabled = true;
-    note.dataset.lock = '1';
-    note.textContent = 'Submitting measurement...';
-    try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entry: draft.entry, body: community.submissionBody(draft.entry) }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.ok) {
-        note.textContent = 'Submitted! Measurement logged as issue #' + data.issue_number + ' for automated validation.';
-        return;
-      }
-      note.textContent = 'Direct submit failed (' + (data.error || resp.status) + '). Opening prefilled GitHub issue instead.';
-    } catch (e) {
-      note.textContent = 'Direct submit unreachable. Opening prefilled GitHub issue instead.';
-    } finally {
-      btn.disabled = false;
-    }
+  note.dataset.lock = '1';
+  if (!endpoint) {
+    // No submission service is configured yet. Keep the numbers on this page instead of opening another page.
+    $('subCopy').click();
+    return;
   }
-  const opened = window.open(githubIssueUrl(draft.entry), '_blank', 'noopener');
-  if (!opened) {
-    note.dataset.lock = '1';
-    note.textContent = 'The GitHub page did not open. Use Copy data and paste it into a new community tension issue.';
+  btn.disabled = true;
+  note.textContent = 'Submitting measurement...';
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entry: draft.entry }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok) {
+      rememberSubmission(data.entry && data.entry.id ? data.entry : draft.entry);
+      note.textContent = 'Submitted. It shows on Community Data now and is added to the public dataset shortly.';
+      drawAll();
+      return;
+    }
+    const why = Array.isArray(data.blockers) && data.blockers.length ? ' ' + data.blockers.join(' ') : '';
+    note.textContent = 'Could not submit right now.' + why + ' Use Copy data to keep the numbers.';
+  } catch (e) {
+    note.textContent = 'Could not reach the submission service. Use Copy data to keep the numbers.';
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -1224,7 +1193,9 @@ async function init() {
     $('inLo').value = bd.lo; $('inHi').value = bd.hi;
   });
   for (const id of ['inLx', 'inLy', 'inWall', 'inT', 'inRho', 'inKind', 'inLo', 'inHi', 'inSetup', 'inAniso']) $(id).addEventListener('change', () => { st.edited = true; readInputs(); refreshMeta(); if (st.result) renderResults(st.result, st.resultLabel, st.resultMs); recompute(); guideUpdate(st.recording); });
-  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match'); $('tabCommunity').onclick = () => setTab('community');
+  $('tabMeasure').onclick = () => setTab('measure'); $('tabMatch').onclick = () => setTab('match');
+  $('tabCommunity').onclick = () => setTab(st.tab === 'community' ? (st.lastTuneTab || 'measure') : 'community');
+  $('brandHome').onclick = (e) => { if (st.tab === 'community') { e.preventDefault(); setTab(st.lastTuneTab || 'measure'); } };
   $('fileIn').onchange = onFile; $('recBtn').onclick = toggleRec;
   $('playBtn').onclick = togglePlay;
   $('styleTap').onclick = () => { st.style = 'tap'; $('styleTap').classList.add('active'); $('styleDrone').classList.remove('active'); synth.set({ style: 'tap' }); };
@@ -1238,6 +1209,7 @@ async function init() {
   drawIdleMeter();
   const q = new URLSearchParams(location.search);
   if (q.get('tab') === 'match') setTab('match');
+  if (q.get('tab') === 'community') setTab('community');
   document.body.dataset.ready = '1';
 }
 init().catch((e) => { console.error(e); setStatus('Startup failed: ' + e.message, true); });
@@ -1282,12 +1254,6 @@ function formatChartTooltip(canvasId, cx, cy) {
   if (canvasId === 'crossCv') {
     const P = plots.balance;
     if (!P || cx < P.x0 || cx > P.x1 || cy < P.y0 || cy > P.y1) return null;
-    const relaxTip = (R) => 'Early 1-vat relaxation estimate\n~100k cycles: T_long ' + R.Tl.toFixed(3) + ' to ' + R.endTl.toFixed(3) + ' N/mm\nT_short ' + R.Ts.toFixed(3) + ' to ' + R.endTs.toFixed(3) + ' N/mm';
-    if (P.relax) {
-      const R = P.relax;
-      const onLabel = cx <= R.labelX + 4 && cx >= R.labelX - (R.labelW || 64) - 4 && Math.abs(cy - R.labelY) < 10;
-      if (onLabel) return relaxTip(R);
-    }
     if (P.points && P.points.length) {
       let best = null, bd = 16;
       for (const pt of P.points) { const d = Math.hypot(pt.x - cx, pt.y - cy); if (d < bd) { bd = d; best = pt; } }
@@ -1295,13 +1261,6 @@ function formatChartTooltip(canvasId, cx, cy) {
         const cycleLine = st.tab === 'community' ? '\nCycles: ' + filmCycleCount(best).toLocaleString() : '';
         return best.label + cycleLine + '\nT_long: ' + best.Tl.toFixed(3) + ' N/mm\nT_short: ' + best.Ts.toFixed(3) + ' N/mm\nalpha: ' + best.alpha.toFixed(2) + ' | T0: ' + best.T0.toFixed(3) + ' N/mm';
       }
-    }
-    if (P.relax) {
-      const R = P.relax;
-      const dx = R.x1 - R.x0, dy = R.y1 - R.y0, L2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((cx - R.x0) * dx + (cy - R.y0) * dy) / L2));
-      const dSeg = Math.hypot(cx - (R.x0 + t * dx), cy - (R.y0 + t * dy));
-      if (dSeg < 10) return relaxTip(R);
     }
     const Tl = P.xMin + (P.xMax - P.xMin) * (cx - P.x0) / Math.max(1, P.x1 - P.x0);
     const Ts = P.yMin + (P.yMax - P.yMin) * (P.y1 - cy) / Math.max(1, P.y1 - P.y0);
@@ -1356,7 +1315,11 @@ function attachChartTooltips() {
       updateCommunityHover(cv.id, cx, cy);
       showAt(cv, ev.clientX, ev.clientY, cx, cy);
     });
-    cv.addEventListener('pointerleave', () => { tip.hidden = true; updateCommunityHover(cv.id, -1, -1); });
+    cv.addEventListener('pointerleave', (ev) => {
+      // A tap on touch screens fires pointerleave right after pointerup; keep the tapped tooltip until the next tap elsewhere.
+      if (ev.pointerType === 'touch') return;
+      tip.hidden = true; updateCommunityHover(cv.id, -1, -1);
+    });
   }
   document.addEventListener('pointerdown', (ev) => {
     if (!['spectroCv', 'specCv', 'crossCv', 'calCv'].includes(ev.target?.id)) tip.hidden = true;

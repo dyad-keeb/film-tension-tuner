@@ -1,10 +1,10 @@
 # Zero-login Community Submission Worker
 
-This tiny Cloudflare Worker lets users submit validated numeric tension measurements from the static GitHub Pages app with a single click, without needing a GitHub account.
+This small Cloudflare Worker lets visitors submit extracted tension numbers from the static GitHub Pages app with one click, without a GitHub account. Audio is never sent.
 
-## 3-step setup
-1. Create a fine-grained GitHub Personal Access Token scoped only to `dyad-keeb/film-tension-tuner` with **Issues: Read and write** permission.
-2. Deploy the Worker with Wrangler (free tier handles 100k requests/day):
+## Setup
+1. Create a fine-grained GitHub personal access token scoped only to `dyad-keeb/film-tension-tuner` with **Contents: Read and write**. That permission is what lets the token create a repository dispatch.
+2. Deploy the Worker with Wrangler (the free tier handles 100k requests/day):
    ```bash
    cd worker
    npx wrangler secret put GITHUB_TOKEN
@@ -13,6 +13,9 @@ This tiny Cloudflare Worker lets users submit validated numeric tension measurem
 3. Paste the deployed `https://film-tension-tuner-submit.<subdomain>.workers.dev` URL into `DIRECT_SUBMIT_URL` in `community.js`.
 
 Once deployed:
-- Users click **Submit measurement** once in the app (no GitHub login or popup).
-- The Worker opens a `community-submission` issue, which is automatically validated by `.github/workflows/community-data.yml`.
-- Adding the `approved` label to the issue automatically appends the entry to `community_dataset.json`, pushes to `main`, closes the issue, and redeploys GitHub Pages.
+- **Submit measurement** sends the extracted numbers to the Worker. No other page opens.
+- The Worker checks the entry, then sends a `community-submission` repository dispatch.
+- `.github/workflows/community-data.yml` checks it again. If it qualifies, the entry is added to `community_dataset.json` on `main` with no manual label, and GitHub Pages redeploys.
+- The app shows the new point on Community Data right away, before Pages rebuilds.
+
+Until the Worker URL is set, **Submit measurement** falls back to opening a prefilled GitHub issue. A qualifying issue is also added automatically when it is opened.

@@ -20,7 +20,7 @@ Delete a row, or set `status` to `excluded`, to drop it. Do not add estimated or
 
 The Community Data tab compares datasets. Each printer in the legend can be turned on or off on its own. A turned-on printer draws its points, its Tension Strength curve, and its target zone in one color. Measure and Match stay the tuning pages. How it works explains the taps, the air-loaded model, and the two quality readings.
 
-In the app, Share this measurement opens a GitHub issue with the extracted numbers, or copies them. A workflow checks new issues and pull requests that touch the dataset. It reports problems and does not merge.
+In the app, Share this measurement sends the extracted numbers through the submission service, or copies them. Qualifying submissions are checked by a workflow and added to community_dataset.json automatically. Pull requests that touch the dataset are checked too.
 
 ## License
 

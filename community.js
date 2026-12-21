@@ -304,7 +304,6 @@ export function validateSubmission(entry, entries) {
   const out = entry && typeof entry === 'object' ? outlierReport(entry, entries || []) : { established: false, outlier: false, n: 0, reason: '' };
   const status = out.outlier ? 'outlier' : 'approved';
   const next = entry && typeof entry === 'object' ? { ...entry, status } : entry;
-  if (out.outlier && entry && entry.status === 'approved') blockers.push(out.reason + ' Submit it with status outlier, not approved.');
   return { ok: blockers.length === 0, blockers: [...new Set(blockers)], outlier: out, entry: next };
 }
 

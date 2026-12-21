@@ -2,7 +2,9 @@ name: Community data
 
 on:
   issues:
-    types: [opened, edited, labeled]
+    types: [opened, edited]
+  repository_dispatch:
+    types: [community-submission]
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -19,9 +21,12 @@ permissions:
   issues: write
   pull-requests: write
 
+concurrency:
+  group: community-data-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: false
+
 jobs:
   validate:
-    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -37,7 +42,7 @@ jobs:
         run: node scripts/validate_community.mjs
         continue-on-error: true
       - name: Post validation report
-        if: always() && hashFiles('community-report.md') != ''
+        if: github.event_name == 'issues' && always() && hashFiles('community-report.md') != ''
         uses: actions/github-script@v7
         with:
           script: |
@@ -59,7 +64,8 @@ jobs:
         run: exit 1
 
   publish:
-    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved'
+    needs: validate
+    if: github.event_name == 'issues' || github.event_name == 'repository_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,7 +79,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Append approved submission to community_dataset.json
+      - name: Append qualifying submission to community_dataset.json
+        id: append
         run: node scripts/append_community.mjs
       - name: Commit and push dataset update
         run: |
@@ -81,10 +88,11 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           if ! git diff --quiet community_dataset.json; then
             git add community_dataset.json
-            git commit -m "Add approved community submission (#${{ github.event.issue.number }})"
+            git commit -m "Add community submission"
             git push origin main
           fi
       - name: Comment and close issue
+        if: github.event_name == 'issues' && steps.append.outputs.community == 'true'
         uses: actions/github-script@v7
         with:
           script: |
