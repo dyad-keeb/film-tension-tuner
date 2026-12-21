@@ -1,5 +1,45 @@
 {
   "schema": "film-tension-community/1",
   "editing": "Edit this file on GitHub or locally. Audio is never stored. status approved is shown on the plots and included in statistics. status outlier stays visible but is left out of medians. status excluded hides the entry. source_type is factory for a factory-installed film and user-adjusted for a film the user installed or adjusted. Delete a row, or set status to excluded, to drop it. Do not add estimated, copied, or third-party bench measurements.",
-  "entries": []
+  "entries": [
+    {
+      "L_long_mm": 233,
+      "L_short_mm": 142,
+      "T0_N_per_mm": 0.4562,
+      "T_long_N_per_mm": 0.4937,
+      "T_short_N_per_mm": 0.4215,
+      "alpha": 1.1712,
+      "data_fit_quality": {
+        "label": "Excellent",
+        "modal_residual": 0.0155,
+        "mode_confidence": 1,
+        "n_taps": 9,
+        "snr_db": 37.4,
+        "tap_repeatability": 0.843
+      },
+      "film_cycles": 113000,
+      "film_material": "PFA",
+      "film_thickness_mm": 0.127,
+      "id": "s4u-factory-20261221-071548",
+      "modes_hz": {
+        "1,1": 132.9,
+        "1,2": 264.47,
+        "3,1": 275.39,
+        "3,2": 367.56,
+        "4,2": 434.38,
+        "5,1": 447.59,
+        "7,1": 623.37
+      },
+      "printer_id": "s4u",
+      "printer_name": "Elegoo Saturn 4 Ultra 12K",
+      "rho_kg_m3": 2150,
+      "schema": "film-tension-community/1",
+      "setup": "vat_air",
+      "source_type": "factory",
+      "status": "approved",
+      "submitted_at": "2026-12-21",
+      "vat_type": "tilting",
+      "wall_mm": 45
+    }
+  ]
 }
