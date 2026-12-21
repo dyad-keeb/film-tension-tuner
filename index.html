@@ -81,13 +81,13 @@
 
       <div class="guide" id="protocol" aria-label="guided tap sequence">
         <div class="guide-side">
+          <div id="protoHint" class="sub">Press record, then follow the guide in order. Wait at least 1s between taps.</div>
           <div class="guide-step" id="guideStep">Tap 1 of 3, Center</div>
           <ol class="guide-seq" id="guideSeq">
             <li data-z="0"><span>1. Center (3x)</span><span class="dots"><i></i><i></i><i></i></span></li>
             <li data-z="1"><span>2. Near long edge (3x)</span><span class="dots"><i></i><i></i><i></i></span></li>
             <li data-z="2"><span>3. Near short edge (3x)</span><span class="dots"><i></i><i></i><i></i></span></li>
           </ol>
-          <div id="protoHint" class="sub">Press record, then follow the guide in order. Wait at least 1s between taps.</div>
         </div>
         <svg id="vatSvg" class="vat" viewBox="0 0 300 200" role="img" aria-label="top-down vat diagram"></svg>
       </div>
@@ -181,12 +181,14 @@
 
   <section id="share" class="step share">
     <div class="share-head">
-      <h2 class="step-title"><span class="step-num">4.</span> Share this measurement</h2>
+      <h2 class="step-title"><span class="step-num">4.</span> Add to community dataset (optional)</h2>
       <div class="submit-actions">
         <button type="button" id="subGh" class="btn secondary" disabled>Submit measurement</button>
         <button type="button" id="subCopy" class="btn secondary" disabled>Copy data</button>
       </div>
     </div>
+    <p id="subNote" class="sub"></p>
+    <p id="subWhy" class="subwhy" hidden></p>
     <p class="sub" id="sharePrivacy">Audio is never uploaded or saved. Only the extracted numeric tension and modal data are included.</p>
     <div class="share-grid">
       <label class="sel"><span class="cap">Printer</span><select id="subPrinter"></select></label>
@@ -202,8 +204,6 @@
         <input id="subCycles" type="number" min="0" max="10000000" step="100" value="0" placeholder="0 for new film">
       </label>
     </div>
-    <p id="subWhy" class="subwhy" hidden></p>
-    <p id="subNote" class="sub"></p>
   </section>
 </main>
 <div id="chartTip" class="chart-tip" hidden role="tooltip"></div>
